@@ -1,0 +1,114 @@
+import SwiftUI
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings().tabItem { Label("General", systemImage: "folder") }
+            AISettings().tabItem { Label("AI", systemImage: "sparkles") }
+        }
+        .frame(width: 560)
+    }
+}
+
+private struct GeneralSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let lib = app.library
+        Form {
+            Section {
+                LabeledContent("Quizzes folder") {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Text(lib.folder.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "Not set")
+                            .font(.system(size: 12, design: .monospaced))
+                            .textSelection(.enabled)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.trailing)
+                        HStack {
+                            Button("Show in Finder") { lib.revealInFinder() }.disabled(lib.folder == nil)
+                            Button("Choose…") { lib.chooseFolder() }
+                        }
+                    }
+                }
+            } footer: {
+                Text("Every `*.json` in this folder is loaded (except `*.schema.json`) and reloads when files change. Generated quizzes are saved here too. If the folder has a `SCHEMA.md`, the AI generator uses it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("Packs") { Text("\(lib.quizzes.count) valid · \(lib.invalid.count) invalid · \(lib.bank.count) questions") }
+                LabeledContent("History") {
+                    Button("Show data folder") { NSWorkspace.shared.activateFileViewerSelecting([Storage.dir]) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 8)
+    }
+}
+
+private struct AISettings: View {
+    @Environment(AppModel.self) private var app
+    @AppStorage(AIConfig.commandKey) private var command = ""
+    @AppStorage(AIConfig.argsKey) private var args = ""
+    @AppStorage(AIConfig.modelKey) private var model = ""
+    @AppStorage(AIConfig.generateModelKey) private var generateModel = ""
+    @AppStorage(AIConfig.thinkingKey) private var thinking = ""
+
+    var body: some View {
+        let ai = app.ai
+        Form {
+            Section {
+                TextField("Agent command", text: $command, prompt: Text(AIConfig.zedAntigravity()?.lastPathComponent ?? "path to an ACP agent"))
+                TextField("Arguments", text: $args, prompt: Text("none"))
+                LabeledContent("Status") {
+                    if let c = ai.command {
+                        Text(ai.available ? "found · \(c.lastPathComponent)" : "not executable: \(c.path)")
+                            .foregroundStyle(ai.available ? Theme.ok : Theme.err)
+                    } else {
+                        Text("no agent found").foregroundStyle(Theme.err)
+                    }
+                }
+            } header: {
+                Text("ACP agent")
+            } footer: {
+                Text("Leave the command empty to use Google Antigravity from Zed's ACP registry (auto-detected, same as Zed). Any ACP agent works (Gemini CLI, Claude, …). It runs with no file or terminal access and every tool request is rejected.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Models") {
+                modelField("Feedback model", $model, placeholder: AIConfig.defaultModel)
+                modelField("Generate model", $generateModel, placeholder: "same as feedback")
+                Picker("Thinking level", selection: $thinking) {
+                    Text("Default (\(AIConfig.defaultThinking))").tag("")
+                    ForEach(["low", "medium", "high", "xhigh"], id: \.self) { Text($0).tag($0) }
+                }
+            }
+            Section {
+                Button("Restart agent") { ai.restart() }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 8)
+        .onChange(of: command) { _, _ in ai.configChanged() }
+        .onChange(of: args) { _, _ in ai.configChanged() }
+        .task { await ai.loadModels() }
+    }
+
+    private func modelField(_ title: String, _ value: Binding<String>, placeholder: String) -> some View {
+        let models = app.ai.models
+        return Group {
+            if models.isEmpty {
+                TextField(title, text: value, prompt: Text(placeholder))
+            } else {
+                Picker(title, selection: value) {
+                    Text("Default (\(placeholder))").tag("")
+                    ForEach(models) { Text($0.name).tag($0.id) }
+                    if !value.wrappedValue.isEmpty && !models.contains(where: { $0.id == value.wrappedValue }) {
+                        Text(value.wrappedValue).tag(value.wrappedValue)
+                    }
+                }
+            }
+        }
+    }
+}
