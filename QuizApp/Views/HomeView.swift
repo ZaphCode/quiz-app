@@ -4,23 +4,38 @@ struct HomeView: View {
     @Environment(AppModel.self) private var app
     @AppStorage("historyOpen") private var historyOpen = true
     @State private var confirmClear = false
+    @AppStorage("quizFilter") private var filter: QuizFilter = .pending
+    @AppStorage("quizCategory") private var category = ""
 
     var body: some View {
         let library = app.library
         let history = app.history
+        let doneFiles = Set(history.attempts.compactMap(\.file))
+        let activeCategory = library.categories.contains(category) ? category : ""
+        let shown = library.quizzes.filter {
+            filter.matches(done: doneFiles.contains($0.file))
+                && (activeCategory.isEmpty || $0.quiz.questions.contains { $0.category == activeCategory })
+        }
         ScrollView {
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
-                        SectionTitle(title: "Quizzes", meta: "\(library.quizzes.count)")
+                        SectionTitle(title: "Quizzes", meta: filter == .all && activeCategory.isEmpty ? "\(library.quizzes.count)" : "\(shown.count) of \(library.quizzes.count)")
                         Spacer()
-                        Button {
-                            library.revealInFinder()
-                        } label: {
-                            Text(library.folder?.lastPathComponent ?? "").font(.system(size: 11, design: .monospaced))
+                        Picker("Filter", selection: $filter) {
+                            ForEach(QuizFilter.allCases) { Text($0.label).tag($0) }
                         }
-                        .buttonStyle(.link)
-                        .help("Drop new packs here · click to open in Finder")
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        Picker("Category", selection: $category) {
+                            Text("All categories").tag("")
+                            Divider()
+                            ForEach(library.categories, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .help("Filter by category")
                     }
 
                     if let err = library.loadError {
@@ -39,8 +54,17 @@ struct HomeView: View {
                         }
                     }
 
+                    if !library.quizzes.isEmpty && shown.isEmpty {
+                        Panel {
+                            Text(filter == .pending && activeCategory.isEmpty ? "All quizzes completed."
+                                 : filter == .done && activeCategory.isEmpty ? "No completed quizzes yet."
+                                 : "No quizzes match this filter.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     VStack(spacing: 8) {
-                        ForEach(library.quizzes) { quiz in
+                        ForEach(shown) { quiz in
                             QuizRow(quiz: quiz, last: history.attempts.first { $0.file == quiz.file }) {
                                 app.screen = .setup(.file(quiz))
                             }
@@ -118,6 +142,25 @@ struct HomeView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+enum QuizFilter: String, CaseIterable, Identifiable {
+    case pending, done, all
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .pending: "Pending"
+        case .done: "Completed"
+        case .all: "All"
+        }
+    }
+    func matches(done: Bool) -> Bool {
+        switch self {
+        case .pending: !done
+        case .done: done
+        case .all: true
         }
     }
 }

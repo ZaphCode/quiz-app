@@ -32,6 +32,34 @@ struct ContentView: View {
                 .help("Home")
                 .disabled(app.screen == .home)
             }
+            if app.screen == .home {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    #if DEBUG
+                    RebuildButton()
+                    #endif
+                }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Open QuizApp in Zed", systemImage: "chevron.left.forwardslash.chevron.right") {
+                            openInZed("Development/swift/QuizApp")
+                        }
+                        Button("Open dev-technical-practice in Zed", systemImage: "chevron.left.forwardslash.chevron.right") {
+                            openInZed("Development/workspaces/dev-technical-practice")
+                        }
+                        Divider()
+                        Button("Show quizzes folder in Finder", systemImage: "folder") {
+                            app.library.revealInFinder()
+                        }
+                        .disabled(app.library.folder == nil)
+                    } label: {
+                        Label("Open in Zed", systemImage: "folder")
+                    }
+                    .menuIndicator(.hidden)
+                    .help("Open in Zed")
+                }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 UsageButton()
                 Button {
@@ -55,6 +83,89 @@ struct ContentView: View {
         }
     }
 }
+
+private func openInZed(_ relativePath: String) {
+    let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(relativePath)
+    guard let zed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.zed.Zed") else {
+        NSSound.beep()
+        return
+    }
+    NSWorkspace.shared.open([folder], withApplicationAt: zed, configuration: NSWorkspace.OpenConfiguration())
+}
+
+#if DEBUG
+/// Debug only: rebuilds the app from source with xcodebuild, replaces this bundle and relaunches.
+struct RebuildButton: View {
+    @State private var building = false
+    @State private var error: String?
+
+    var body: some View {
+        Button {
+            building = true
+            Task {
+                let result = await Rebuilder.run()
+                building = false
+                if let result { error = result }
+            }
+        } label: {
+            if building { ProgressView().controlSize(.small) } else { Label("Rebuild", systemImage: "hammer") }
+        }
+        .disabled(building)
+        .help("Rebuild from source and relaunch")
+        .alert("Build failed", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: {
+            Text(error ?? "")
+        }
+    }
+}
+
+private enum Rebuilder {
+    static let project = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Development/swift/QuizApp")
+
+    /// Returns an error message, or nil on success (the app relaunches and quits).
+    static func run() async -> String? {
+        await Task.detached { () -> String? in
+            func sh(_ args: [String]) -> (Int32, String) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                p.arguments = args
+                p.currentDirectoryURL = project
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = pipe
+                do { try p.run() } catch { return (-1, error.localizedDescription) }
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+            }
+            let base = ["xcodebuild", "-project", "QuizApp.xcodeproj", "-scheme", "QuizApp", "-destination", "platform=macOS"]
+            let (code, out) = sh(base + ["build"])
+            guard code == 0 else {
+                let errs = out.split(separator: "\n").filter { $0.contains("error:") }.prefix(5)
+                return errs.isEmpty ? String(out.suffix(600)) : errs.joined(separator: "\n")
+            }
+            let (_, settings) = sh(base + ["-showBuildSettings"])
+            var dir = ""
+            for line in settings.split(separator: "\n") {
+                let t = line.trimmingCharacters(in: .whitespaces)
+                if t.hasPrefix("BUILT_PRODUCTS_DIR = ") { dir = String(t.dropFirst("BUILT_PRODUCTS_DIR = ".count)) }
+            }
+            let built = URL(fileURLWithPath: dir).appendingPathComponent("QuizApp.app")
+            let current = Bundle.main.bundleURL
+            if built.standardizedFileURL != current.standardizedFileURL {
+                let (c, o) = sh(["ditto", built.path, current.path])
+                guard c == 0 else { return "Copy failed: \(o)" }
+            }
+            let (c, o) = sh(["open", "-n", current.path])
+            guard c == 0 else { return "Relaunch failed: \(o)" }
+            await MainActor.run { NSApp.terminate(nil) }
+            return nil
+        }.value
+    }
+}
+#endif
 
 /// First launch: no quizzes folder yet.
 struct FolderOnboarding: View {

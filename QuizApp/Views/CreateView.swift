@@ -61,7 +61,8 @@ struct CreateView: View {
                             .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                             TurnCard(turn: t, canRetry: !busy && t.id == last?.id,
                                      onOpen: { app.openSetup(file: $0) },
-                                     onRetry: { submit(t.request) })
+                                     onRetry: { submit(t.request) },
+                                     onCancel: { task?.cancel() })
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -150,7 +151,14 @@ struct CreateView: View {
                 .font(.system(size: 14))
                 .lineLimit(2...10)
                 .focused($focused)
-                .onSubmit { submit(draft) }
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers.contains(.shift) {
+                        NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+                    } else {
+                        submit(draft)
+                    }
+                    return .handled
+                }
                 .disabled(!ai.available)
             HStack(spacing: 6) {
                 OptionMenu(label: "Questions", value: options.count.map(String.init), clear: { options.count = nil }) {
@@ -340,6 +348,7 @@ private struct TurnCard: View {
     var canRetry: Bool
     var onOpen: (String) -> Void
     var onRetry: () -> Void
+    var onCancel: () -> Void
 
     private static func countQuestions(_ s: String) -> Int {
         s.matches(of: /"type"\s*:\s*"(single|multiple|code-fix)"/).count
@@ -411,6 +420,7 @@ private struct TurnCard: View {
                     Text(label)
                     Spacer()
                     Text("\(elapsed)s").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Button("Cancel", role: .cancel, action: onCancel).controlSize(.small)
                 }
                 if expected > 0 && !turn.output.isEmpty {
                     ProgressBar(value: Double(n) / Double(expected))
