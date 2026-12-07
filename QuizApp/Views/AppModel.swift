@@ -108,7 +108,8 @@ final class AppModel {
 
     var subtitle: String {
         switch screen {
-        case .home: library.folder.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? ""
+        case .home: [library.folder.map { ($0.path as NSString).abbreviatingWithTildeInPath }, AppVersion.label]
+            .compactMap { $0 }.joined(separator: " · ")
         case .create: "generate with AI"
         case .setup(.file(let q)): "\(q.file) · setup"
         case .setup(.quick): "setup"
@@ -116,4 +117,12 @@ final class AppModel {
         case .results: "results"
         }
     }
+}
+
+/// Version from the build settings (MARKETING_VERSION / CURRENT_PROJECT_VERSION). See CLAUDE.md.
+enum AppVersion {
+    static var short: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?" }
+    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?" }
+    /// e.g. "v1.1.0 (2)".
+    static var label: String { "v\(short) (\(build))" }
 }

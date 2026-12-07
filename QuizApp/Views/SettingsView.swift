@@ -41,6 +41,7 @@ private struct GeneralSettings: View {
             }
             Section {
                 LabeledContent("Packs") { Text("\(lib.quizzes.count) valid · \(lib.invalid.count) invalid · \(lib.bank.count) questions") }
+                LabeledContent("Version") { Text(AppVersion.label).font(.system(size: 12, design: .monospaced)).textSelection(.enabled) }
                 LabeledContent("History") {
                     Button("Show data folder") { NSWorkspace.shared.activateFileViewerSelecting([Storage.dir]) }
                 }
