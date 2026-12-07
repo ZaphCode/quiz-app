@@ -13,6 +13,11 @@ final class RunnerModel {
     private var done = false
     var confirm: Confirm?
     var onFinish: ((FinishedQuiz) -> Void)?
+    /// Practice mode: grades one `open` answer with the AI (set by the view).
+    @ObservationIgnored var gradeOpen: ((OpenItem) async throws -> OpenReview?)?
+    /// `open` questions being graded right now / last grading error, by key.
+    private(set) var grading: Set<String> = []
+    private(set) var gradeErrors: [String: String] = [:]
     @ObservationIgnored private var timer: Timer?
 
     enum Confirm { case finish, quit }
@@ -70,15 +75,42 @@ final class RunnerModel {
         stopTimer()
         commitTime()
         var results: [String: QuestionResult] = [:]
-        for b in questions { results[b.key] = Grading.grade(b, answers[b.key]) }
+        for b in questions {
+            // Keep the AI verdicts already given in practice mode.
+            if b.q.isOpen, let r = revealed[b.key], r.review != nil { results[b.key] = r; continue }
+            results[b.key] = Grading.grade(b, answers[b.key])
+        }
         confirm = nil
         onFinish?(FinishedQuiz(session: session, answers: answers, results: results, startedAt: startedAt, finishedAt: Date()))
     }
 
     func check() {
         commitTime()
-        revealed[cur.key] = Grading.grade(cur, answers[cur.key])
         patch(cur.key) { $0.locked = true }
+        reveal(cur)
+    }
+
+    /// Practice mode: shows the result; `open` answers go to the AI.
+    private func reveal(_ b: BankQuestion) {
+        let r = Grading.grade(b, answers[b.key])
+        revealed[b.key] = r
+        if r.isPending { regrade(b) }
+    }
+
+    func regrade(_ b: BankQuestion) {
+        guard let gradeOpen, !grading.contains(b.key), let r = revealed[b.key], r.isPending else { return }
+        grading.insert(b.key)
+        gradeErrors[b.key] = nil
+        let item = OpenItem(b: b, answer: answers[b.key]?.text ?? "")
+        Task {
+            defer { grading.remove(b.key) }
+            do {
+                guard let review = try await gradeOpen(item), !done, let cur = revealed[b.key] else { return }
+                revealed[b.key] = Grading.apply(review, to: cur)
+            } catch {
+                gradeErrors[b.key] = error.localizedDescription
+            }
+        }
     }
 
     func primary() {
@@ -89,13 +121,15 @@ final class RunnerModel {
     }
 
     func select(_ id: String) {
-        guard !curA.locked, !cur.q.isCodeFix else { return }
+        guard !curA.locked, cur.q.isChoice else { return }
         let sel = curA.selected
         let next = cur.q.type == .single ? [id] : sel.contains(id) ? sel.filter { $0 != id } : sel + [id]
         patch(cur.key) { $0.selected = next }
     }
 
     func setCode(_ code: String) { patch(cur.key) { $0.code = code } }
+
+    func setText(_ text: String) { patch(cur.key) { $0.text = text } }
 
     func toggleFlag() {
         guard !perQuestion else { return }
@@ -118,7 +152,7 @@ final class RunnerModel {
             commitTime()
             patch(cur.key) { $0.locked = true }
             if practice {
-                revealed[cur.key] = Grading.grade(cur, answers[cur.key])
+                reveal(cur)
             } else if isLast {
                 finish()
             } else {
@@ -131,6 +165,7 @@ final class RunnerModel {
 
     func isAnswered(_ b: BankQuestion) -> Bool {
         let a = answers[b.key] ?? AnswerState()
+        if b.q.isOpen { return !(a.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return b.q.isCodeFix ? (a.code != nil && a.code != b.q.starterCode) : !a.selected.isEmpty
     }
 
@@ -156,7 +191,10 @@ struct RunnerView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         QuestionView(b: model.cur, index: model.idx, total: model.questions.count,
                                      order: model.session.optionOrder[model.cur.key], answer: model.curA,
-                                     result: model.curRevealed, onSelect: model.select, onCode: model.setCode)
+                                     result: model.curRevealed, grading: model.grading.contains(model.cur.key),
+                                     gradeError: model.gradeErrors[model.cur.key],
+                                     onSelect: model.select, onCode: model.setCode, onText: model.setText,
+                                     onRegrade: { model.regrade(model.cur) })
                             .id(model.cur.key)
                         actions
                     }
@@ -170,6 +208,10 @@ struct RunnerView: View {
         }
         .onAppear {
             model.onFinish = { app.finish($0) }
+            if app.ai.available {
+                let ai = app.ai
+                model.gradeOpen = { item in try await ai.gradeOpen([item])[item.b.key] }
+            }
             model.startTimer()
         }
         .onDisappear { model.stopTimer() }
@@ -242,7 +284,7 @@ struct RunnerView: View {
         let a = model.answers[b.key] ?? AnswerState()
         let r = model.revealed[b.key]
         let current = i == model.idx
-        let dot: Color = r.map { $0.correct ? Theme.ok : Theme.err }
+        let dot: Color = r.map { $0.isPending ? Theme.warn : $0.correct ? Theme.ok : Theme.err }
             ?? (model.isAnswered(b) ? .accentColor : a.locked ? Theme.warn : .secondary.opacity(0.35))
         return Button {
             model.goTo(i)
@@ -349,7 +391,7 @@ struct RunnerView: View {
         if e.keyCode == Keys.escape { model.confirm = .quit; return true }
         if cmd || e.modifierFlags.contains(.option) || e.modifierFlags.contains(.control) { return false }
 
-        if let ch = e.charactersIgnoringModifiers, let n = Int(ch), (1...9).contains(n), !model.cur.q.isCodeFix {
+        if let ch = e.charactersIgnoringModifiers, let n = Int(ch), (1...9).contains(n), model.cur.q.isChoice {
             let order = model.session.optionOrder[model.cur.key] ?? model.cur.q.optionList.map(\.id)
             if n - 1 < order.count { model.select(order[n - 1]) }
             return true

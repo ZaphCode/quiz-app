@@ -21,6 +21,7 @@ struct ResultsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header(wrong: wrong)
                 scoreCard(s)
+                gradingBanner
                 AIFeedbackView(finished: finished, initialChat: initialChat) { reviewOpen = false }
                 review(session)
             }
@@ -88,6 +89,35 @@ struct ResultsView: View {
         }
     }
 
+    /// State of the AI grading of `open` answers (only while some are pending).
+    @ViewBuilder private var gradingBanner: some View {
+        let pending = finished.session.questions.filter { finished.results[$0.key]?.isPending ?? false }.count
+        if pending > 0 {
+            Panel(padding: 14) {
+                HStack(spacing: 10) {
+                    if app.isGrading(finished.id) {
+                        ProgressView().controlSize(.small)
+                        Text("Grading \(pending) written answer\(pending == 1 ? "" : "s") with AI…")
+                    } else {
+                        Image(systemName: "hourglass").foregroundStyle(Theme.warn)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(pending) written answer\(pending == 1 ? " is" : "s are") not graded yet (counted as incorrect).")
+                            if let e = app.gradeErrors[finished.id] {
+                                Text(e).font(.caption).foregroundStyle(Theme.err).textSelection(.enabled)
+                            } else if !app.ai.available {
+                                Text("No AI agent configured: grade them by hand below, or set one in Settings.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if app.ai.available { Button("Grade with AI") { app.gradeOpen(finished) } }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func review(_ session: QuizSession) -> some View {
         HStack {
             Button {
@@ -121,10 +151,14 @@ struct ResultsView: View {
                 Panel(padding: 20) {
                     VStack(alignment: .leading, spacing: 12) {
                         QuestionView(b: b, index: i, total: session.questions.count, order: session.optionOrder[b.key],
-                                     answer: finished.answers[b.key], result: finished.results[b.key])
-                        if b.q.isCodeFix, let r = finished.results[b.key] {
+                                     answer: finished.answers[b.key], result: finished.results[b.key],
+                                     grading: app.isGrading(finished.id), gradeError: app.gradeErrors[finished.id],
+                                     onRegrade: app.ai.available ? { app.gradeOpen(finished) } : nil)
+                        if b.q.isCodeFix || b.q.isOpen, let r = finished.results[b.key],
+                           !(r.isPending && app.isGrading(finished.id)) {
                             HStack {
-                                Text("Checks are heuristic. Your call:").font(.caption).foregroundStyle(.secondary)
+                                Text(r.isPending ? "Not graded yet:" : b.q.isOpen ? "Graded by AI. Your call:" : "Checks are heuristic. Your call:")
+                                    .font(.caption).foregroundStyle(.secondary)
                                 Button("Mark as \(r.correct ? "incorrect" : "correct")") { override(b.key) }.controlSize(.small)
                             }
                         }
@@ -137,9 +171,11 @@ struct ResultsView: View {
     private func override(_ key: String) {
         guard let r = finished.results[key] else { return }
         var next = finished
-        next.results[key] = QuestionResult(key: r.key, correct: !r.correct, autoCorrect: r.autoCorrect,
-                                           overridden: !r.correct != r.autoCorrect, failedChecks: r.failedChecks,
-                                           answered: r.answered)
+        var flipped = r
+        flipped.correct = !r.correct
+        flipped.overridden = flipped.correct != r.autoCorrect
+        flipped.pendingAI = nil // graded by hand: the AI no longer needs to
+        next.results[key] = flipped
         app.update(next, previous: finished)
     }
 

@@ -1,0 +1,357 @@
+{
+  "$schema": "quiz.schema.json",
+  "title": "Lemon.io Full-Stack Simulation: React & Go",
+  "description": "15-minute style technical screening covering practical React hooks, rendering, Go concurrency, error handling, and debugging.",
+  "source": "generated",
+  "questions": [
+    {
+      "id": "react-batched-state-updater",
+      "type": "single",
+      "category": "react",
+      "tags": [
+        "hooks",
+        "state"
+      ],
+      "difficulty": "easy",
+      "prompt": "A developer triggers `handleDoubleIncrement` once, expecting `count` to increase by `2`, but it only increases by `1`. Why does this happen, and how should it be fixed?",
+      "code": {
+        "language": "jsx",
+        "content": "function Counter() {\n  const [count, setCount] = useState(0);\n\n  function handleDoubleIncrement() {\n    setCount(count + 1);\n    setCount(count + 1);\n  }\n\n  return <button onClick={handleDoubleIncrement}>{count}</button>;\n}"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "`useState` ignores duplicate setter calls within the same millisecond; debounce the second call."
+        },
+        {
+          "id": "b",
+          "text": "React only processes the first state update per event handler; combine them in a `useEffect`."
+        },
+        {
+          "id": "c",
+          "text": "Both calls read the same snapshot of `count` from the current render; pass updater functions `setCount(c => c + 1)`."
+        },
+        {
+          "id": "d",
+          "text": "`setCount` mutates `count` synchronously on the second call only when wrapped in `flushSync`."
+        }
+      ],
+      "answer": [
+        "c"
+      ],
+      "explanation": "En React, el valor de `count` permanece fijo durante todo el render actual, por lo que ambas llamadas evalúan `0 + 1`. Usar la forma funcional `setCount(c => c + 1)` encola actualizaciones que reciben el último estado pendiente. Las otras opciones describen comportamientos inexistentes o innecesarios como `useEffect` o `flushSync`."
+    },
+    {
+      "id": "go-slice-header-value",
+      "type": "single",
+      "category": "go",
+      "tags": [
+        "slices",
+        "memory"
+      ],
+      "difficulty": "easy",
+      "prompt": "A Go service passes a slice to `addTag(tags, \"vip\")`, which calls `tags = append(tags, tag)` without returning `tags`. Back in the caller, `\"vip\"` is missing from the slice. What explains this behavior?",
+      "code": {
+        "language": "go",
+        "content": "func addTag(tags []string, tag string) {\n\ttags = append(tags, tag)\n}\n\nfunc main() {\n\ttags := []string{\"new\"}\n\taddTag(tags, \"vip\")\n\tfmt.Println(tags) // prints [new]\n}"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "Slices created with slice literals in Go are read-only unless copied with `copy()`."
+        },
+        {
+          "id": "b",
+          "text": "Passing a slice copies its header (pointer, length, capacity); updating `tags` inside `addTag` does not update the caller's length or pointer."
+        },
+        {
+          "id": "c",
+          "text": "`append` runs on a background goroutine unless synchronized with a mutex."
+        },
+        {
+          "id": "d",
+          "text": "Go converts slices to fixed-size arrays when passed to functions without a pointer receiver."
+        }
+      ],
+      "answer": [
+        "b"
+      ],
+      "explanation": "En Go todo se pasa por valor; al pasar un slice se copia su cabecera (puntero al arreglo subyacente, `len` y `cap`). `append` modifica la variable local `tags` (y posiblemente asigna un nuevo arreglo si falta capacidad), sin alterar la cabecera del llamador. Los slices literales no son de solo lectura ni `append` es asíncrono."
+    },
+    {
+      "id": "go-wrapped-error-check",
+      "type": "single",
+      "category": "go",
+      "tags": [
+        "error-handling",
+        "stdlib"
+      ],
+      "difficulty": "easy",
+      "prompt": "A repository layer wraps database errors using `fmt.Errorf(\"find user %d: %w\", id, err)` before returning them to an HTTP handler. Which check reliably detects `sql.ErrNoRows` regardless of how many layers wrapped it?",
+      "options": [
+        {
+          "id": "a",
+          "text": "`err == sql.ErrNoRows`"
+        },
+        {
+          "id": "b",
+          "text": "`errors.Unwrap(err) == sql.ErrNoRows`"
+        },
+        {
+          "id": "c",
+          "text": "`reflect.DeepEqual(err, sql.ErrNoRows)`"
+        },
+        {
+          "id": "d",
+          "text": "`errors.Is(err, sql.ErrNoRows)`"
+        }
+      ],
+      "answer": [
+        "d"
+      ],
+      "explanation": "`errors.Is` recorre toda la cadena de errores envueltos con `%w` hasta encontrar coincidencia con `sql.ErrNoRows`. Comparar con `==` o `reflect.DeepEqual` falla porque el error exterior es un `*fmt.wrapError`, y `errors.Unwrap` solo desenvuelve un único nivel."
+    },
+    {
+      "id": "react-index-key-reorder",
+      "type": "single",
+      "category": "react",
+      "tags": [
+        "rendering",
+        "keys"
+      ],
+      "difficulty": "medium",
+      "prompt": "A team renders an editable list of invoice line items where users can reorder, insert, and delete rows, using `key={index}` on each row component. What bug is most likely to occur in production?",
+      "options": [
+        {
+          "id": "a",
+          "text": "React will throw a runtime error during reconciliation when any item is removed from the middle."
+        },
+        {
+          "id": "b",
+          "text": "Local row state or uncontrolled input values can remain attached to the wrong item after deletions or reordering."
+        },
+        {
+          "id": "c",
+          "text": "Every row will unmount and remount on every keystroke, causing inputs to lose focus."
+        },
+        {
+          "id": "d",
+          "text": "`Array.prototype.map` will skip rendering newly prepended items at index `0`."
+        }
+      ],
+      "answer": [
+        "b"
+      ],
+      "explanation": "Cuando se usa el índice como `key`, React asocia la identidad de cada instancia de componente con su posición y no con el dato real. Al borrar o reordenar elementos, reutiliza las instancias existentes y conserva su estado local o valores no controlados en la fila equivocada. No lanza excepciones ni provoca desmontajes en cada tecla."
+    },
+    {
+      "id": "go-http-context-cancellation",
+      "type": "single",
+      "category": "go",
+      "tags": [
+        "http",
+        "context",
+        "concurrency"
+      ],
+      "difficulty": "medium",
+      "prompt": "A Go HTTP endpoint queries a slow downstream microservice and performs multi-step work. If the client closes the connection early, you want the downstream call and in-progress work to cancel promptly. Which approach fits standard Go practice?",
+      "options": [
+        {
+          "id": "a",
+          "text": "Propagate `r.Context()` to the downstream request and listen for `<-ctx.Done()` in long-running steps."
+        },
+        {
+          "id": "b",
+          "text": "Create a fresh `context.Background()` inside the handler so cancellation does not interrupt the downstream socket."
+        },
+        {
+          "id": "c",
+          "text": "Wrap the handler in `http.TimeoutHandler` without passing any context to the downstream client."
+        },
+        {
+          "id": "d",
+          "text": "Check `w.Header().Get(\"Connection\") == \"close\"` in a loop before writing the response."
+        }
+      ],
+      "answer": [
+        "a"
+      ],
+      "explanation": "El servidor `net/http` cancela automáticamente `r.Context()` cuando el cliente se desconecta o expira la petición, por lo que propagarlo y vigilar `ctx.Done()` detiene el trabajo innecesario. `context.Background()` ignora la cancelación del cliente, `http.TimeoutHandler` no cancela llamadas que no usen `r.Context()`, y la cabecera `Connection` no refleja desconexiones en curso."
+    },
+    {
+      "id": "react-effect-cleanup-races",
+      "type": "multiple",
+      "category": "react",
+      "tags": [
+        "useeffect",
+        "cleanup",
+        "async"
+      ],
+      "difficulty": "medium",
+      "prompt": "A React analytics widget fetches data whenever `filters` changes and attaches a `window` `resize` listener inside `useEffect`. Which practices prevent memory leaks and stale-response race conditions? (Select all that apply)",
+      "options": [
+        {
+          "id": "a",
+          "text": "Return a cleanup function that calls `window.removeEventListener(\"resize\", handleResize)`."
+        },
+        {
+          "id": "b",
+          "text": "Pass an `AbortController` signal to `fetch` and call `controller.abort()` in the `useEffect` cleanup."
+        },
+        {
+          "id": "c",
+          "text": "Move the `fetch` call into `useMemo` so React automatically cancels outdated requests on re-render."
+        },
+        {
+          "id": "d",
+          "text": "Use an `ignore` boolean flag set to `true` in the cleanup function before calling `setState` if not aborting the request."
+        }
+      ],
+      "answer": [
+        "a",
+        "b",
+        "d"
+      ],
+      "explanation": "Remover el listener en la función de limpieza evita fugas de memoria; abortar el `fetch` con `AbortController` o ignorar respuestas obsoletas con una bandera `ignore` en el cleanup impide que una respuesta lenta sobreescriba datos más recientes. `useMemo` debe ser puro y nunca cancela peticiones de red."
+    },
+    {
+      "id": "go-concurrent-map-safety",
+      "type": "multiple",
+      "category": "go",
+      "tags": [
+        "concurrency",
+        "maps",
+        "sync"
+      ],
+      "difficulty": "medium",
+      "prompt": "A Go API caches active session tokens in an in-memory map read and written concurrently by multiple HTTP request goroutines. Which changes eliminate data races and concurrent map panics? (Select all that apply)",
+      "options": [
+        {
+          "id": "a",
+          "text": "Protect all reads and writes with a `sync.RWMutex` (`RLock`/`RUnlock` for reads, `Lock`/`Unlock` for writes)."
+        },
+        {
+          "id": "b",
+          "text": "Replace the built-in `map` with `sync.Map`."
+        },
+        {
+          "id": "c",
+          "text": "Preallocate the map with `make(map[string]Session, 1000)` so concurrent writes do not trigger bucket resizing."
+        },
+        {
+          "id": "d",
+          "text": "Encapsulate the map inside a single owner goroutine and communicate via channels."
+        }
+      ],
+      "answer": [
+        "a",
+        "b",
+        "d"
+      ],
+      "explanation": "En Go los mapas nativos no son seguros para lecturas y escrituras concurrentes, por lo que se requiere sincronización explícita mediante `sync.RWMutex`, el uso de `sync.Map` o confinar el mapa a una única goroutine con canales. Preasignar capacidad con `make` no evita las condiciones de carrera ni el pánico del runtime por acceso concurrente."
+    },
+    {
+      "id": "react-websocket-stale-closure",
+      "type": "single",
+      "category": "react",
+      "tags": [
+        "hooks",
+        "closures",
+        "refs"
+      ],
+      "difficulty": "hard",
+      "prompt": "In this chat hook, the WebSocket connects once per `url`, but `processMessage` always receives the initial `currentRoomId` even after the user switches rooms. What is the cleanest fix that avoids reconnecting the WebSocket whenever `currentRoomId` changes?",
+      "code": {
+        "language": "jsx",
+        "content": "useEffect(() => {\n  const ws = new WebSocket(url);\n  ws.addEventListener(\"message\", (e) => {\n    processMessage(currentRoomId, e.data);\n  });\n  return () => ws.close();\n}, [url]);"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "Add `ws` to the `useEffect` dependency array so the message handler re-binds automatically."
+        },
+        {
+          "id": "b",
+          "text": "Wrap the event listener in `useCallback` with `[url]` as its dependency array."
+        },
+        {
+          "id": "c",
+          "text": "Move `const ws = new WebSocket(url)` outside `useEffect` into the component render body."
+        },
+        {
+          "id": "d",
+          "text": "Sync `currentRoomId` into a `useRef` and read `roomIdRef.current` inside the message listener."
+        }
+      ],
+      "answer": [
+        "d"
+      ],
+      "explanation": "Un `useRef` mantiene una referencia mutable estable entre renders, permitiendo que el listener de larga duración lea el `currentRoomId` más reciente sin reiniciar el efecto ni reabrir el WebSocket. Añadir `ws` no tiene sentido porque `ws` es local al efecto, `useCallback` con `[url]` sigue capturando el estado inicial, y crear conexiones en el render genera múltiples sockets."
+    },
+    {
+      "id": "go-waitgroup-add-race",
+      "type": "code-fix",
+      "category": "go",
+      "tags": [
+        "concurrency",
+        "waitgroup",
+        "goroutines"
+      ],
+      "difficulty": "hard",
+      "prompt": "`fetchAll` intermittently returns empty strings in `results` because `wg.Wait()` can finish before the spawned goroutines even register themselves. Fix the synchronization bug without changing the function signature.",
+      "code": {
+        "language": "go",
+        "content": "func fetchAll(ids []string, fetch func(string) string) []string {\n\tvar wg sync.WaitGroup\n\tresults := make([]string, len(ids))\n\tfor i, id := range ids {\n\t\tgo func() {\n\t\t\twg.Add(1)\n\t\t\tdefer wg.Done()\n\t\t\tresults[i] = fetch(id)\n\t\t}()\n\t}\n\twg.Wait()\n\treturn results\n}"
+      },
+      "solution": "func fetchAll(ids []string, fetch func(string) string) []string {\n\tvar wg sync.WaitGroup\n\tresults := make([]string, len(ids))\n\tfor i, id := range ids {\n\t\twg.Add(1)\n\t\tgo func() {\n\t\t\tdefer wg.Done()\n\t\t\tresults[i] = fetch(id)\n\t\t}()\n\t}\n\twg.Wait()\n\treturn results\n}",
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "wg\\.Add\\(\\s*(?:1|len\\(\\s*ids\\s*\\))\\s*\\)[\\s\\S]*go\\s+func",
+          "flags": "m",
+          "message": "Llama a wg.Add(...) antes de lanzar la goroutine"
+        },
+        {
+          "type": "regex",
+          "pattern": "go\\s+func\\s*\\([^)]*\\)\\s*\\{(?:(?!wg\\.Add)[\\s\\S])*wg\\.Done\\(\\)",
+          "flags": "m",
+          "message": "Mueve wg.Add fuera de la goroutine y mantén wg.Done() dentro de ella"
+        }
+      ],
+      "timeLimitSec": 240,
+      "explanation": "Llamar a `wg.Add(1)` dentro de la goroutine crea una condición de carrera: la goroutine principal puede llegar a `wg.Wait()` mientras el contador aún es `0` y retornar antes de que las goroutines ejecuten. Mover `wg.Add(1)` justo antes de `go func()` (o `wg.Add(len(ids))` antes del bucle) garantiza que todas queden registradas antes de esperar."
+    },
+    {
+      "id": "react-debounce-effect-cleanup",
+      "type": "code-fix",
+      "category": "react",
+      "tags": [
+        "useeffect",
+        "timers",
+        "cleanup"
+      ],
+      "difficulty": "medium",
+      "prompt": "Typing rapidly in `SearchBox` triggers multiple delayed `onSearch` calls instead of waiting 300ms after the last change, and can still fire after unmount. Fix `useEffect` so pending timers are properly canceled.",
+      "code": {
+        "language": "jsx",
+        "content": "function SearchBox({ query, onSearch }) {\n  useEffect(() => {\n    setTimeout(() => {\n      onSearch(query);\n    }, 300);\n  }, [query, onSearch]);\n\n  return <input value={query} readOnly />;\n}"
+      },
+      "solution": "function SearchBox({ query, onSearch }) {\n  useEffect(() => {\n    const id = setTimeout(() => {\n      onSearch(query);\n    }, 300);\n    return () => clearTimeout(id);\n  }, [query, onSearch]);\n\n  return <input value={query} readOnly />;\n}",
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "(?:const|let|var)\\s+\\w+\\s*=\\s*setTimeout\\s*\\(",
+          "message": "Guarda el identificador devuelto por setTimeout en una variable"
+        },
+        {
+          "type": "regex",
+          "pattern": "return\\s*(?:\\(\\s*\\)\\s*=>|function\\s*\\(\\s*\\))\\s*(?:\\{\\s*)?clearTimeout\\s*\\(\\s*\\w+\\s*\\)",
+          "flags": "m",
+          "message": "Retorna una función de limpieza en useEffect que llame a clearTimeout"
+        }
+      ],
+      "timeLimitSec": 180,
+      "explanation": "Sin guardar el ID ni devolver una función de limpieza, cada cambio de `query` programa un temporizador independiente que nunca se cancela. Al retornar `() => clearTimeout(id)` desde `useEffect`, React cancela el temporizador anterior antes de re-ejecutar el efecto y también al desmontar el componente."
+    }
+  ]
+}

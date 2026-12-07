@@ -42,11 +42,12 @@ struct ContentView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Open QuizApp in Zed", systemImage: "chevron.left.forwardslash.chevron.right") {
-                            openInZed("Development/swift/QuizApp")
+                            openInZed(Repo.root)
                         }
-                        Button("Open dev-technical-practice in Zed", systemImage: "chevron.left.forwardslash.chevron.right") {
-                            openInZed("Development/workspaces/dev-technical-practice")
+                        Button("Open quizzes folder in Zed", systemImage: "chevron.left.forwardslash.chevron.right") {
+                            if let folder = app.library.folder { openInZed(folder) }
                         }
+                        .disabled(app.library.folder == nil)
                         Divider()
                         Button("Show quizzes folder in Finder", systemImage: "folder") {
                             app.library.revealInFinder()
@@ -84,8 +85,13 @@ struct ContentView: View {
     }
 }
 
-private func openInZed(_ relativePath: String) {
-    let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(relativePath)
+/// The QuizApp repo (fallback when the source path is not on this machine).
+private enum Repo {
+    static let root = Library.projectFolder?.deletingLastPathComponent()
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Development/swift/QuizApp")
+}
+
+private func openInZed(_ folder: URL) {
     guard let zed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.zed.Zed") else {
         NSSound.beep()
         return
@@ -121,8 +127,7 @@ struct RebuildButton: View {
 }
 
 private enum Rebuilder {
-    static let project = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Development/swift/QuizApp")
+    static let project = Repo.root
 
     /// Returns an error message, or nil on success (the app relaunches and quits).
     static func run() async -> String? {
@@ -180,9 +185,14 @@ struct FolderOnboarding: View {
             Text("QuizApp loads every `*.json` pack in that folder and reloads when files change.\nYou can change it later in Settings (⌘,).")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
-            Button("Choose folder…") { app.library.chooseFolder() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+            HStack {
+                if Library.projectFolder != nil {
+                    Button("Use the repo's quizzes/") { app.library.useProjectFolder() }
+                        .buttonStyle(.borderedProminent)
+                }
+                Button("Choose folder…") { app.library.chooseFolder() }
+            }
+            .controlSize(.large)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

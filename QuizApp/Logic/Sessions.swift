@@ -3,7 +3,7 @@ import Foundation
 enum Sessions {
     private static func optionOrder(_ questions: [BankQuestion], shuffle doShuffle: Bool) -> [String: [String]] {
         var order: [String: [String]] = [:]
-        for b in questions where !b.q.isCodeFix {
+        for b in questions where b.q.isChoice {
             let ids = b.q.optionList.map(\.id)
             order[b.key] = doShuffle ? ids.shuffled() : ids
         }

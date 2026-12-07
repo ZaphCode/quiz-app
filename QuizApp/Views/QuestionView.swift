@@ -11,10 +11,17 @@ struct QuestionView: View {
     var order: [String]?
     var answer: AnswerState?
     var result: QuestionResult?
+    /// `open`: the AI is grading this answer / the last grading error.
+    var grading = false
+    var gradeError: String?
     var onSelect: ((String) -> Void)?
     var onCode: ((String) -> Void)?
+    var onText: ((String) -> Void)?
+    /// `open`: retry the AI grading (nil = not offered).
+    var onRegrade: (() -> Void)?
 
     @State private var draft = ""
+    @State private var text = ""
     @State private var loaded = false
 
     private var q: Question { b.q }
@@ -25,12 +32,13 @@ struct QuestionView: View {
             meta
             MarkdownView(text: q.prompt, font: .system(size: 15))
             if let code = q.code, !q.isCodeFix { CodeView(code: code) }
-            if q.isCodeFix { codeFix } else { options }
+            if q.isCodeFix { codeFix } else if q.isOpen { openAnswer } else { options }
             if let result { verdict(result) }
         }
         .onAppear {
             if !loaded {
                 draft = answer?.code ?? q.starterCode
+                text = answer?.text ?? ""
                 loaded = true
             }
         }
@@ -42,10 +50,117 @@ struct QuestionView: View {
                 .font(.system(size: 12, design: .monospaced))
             Tag(text: q.category)
             ForEach(q.tags ?? [], id: \.self) { Tag(text: $0, ghost: true) }
-            Text((q.type == .single ? "single choice" : q.type == .multiple ? "select all that apply" : "fix the code")
+            Text(typeLabel
                 + (q.difficulty.map { " · \($0)" } ?? ""))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var typeLabel: String {
+        switch q.type {
+        case .single: "single choice"
+        case .multiple: "select all that apply"
+        case .codeFix: "fix the code"
+        case .open: "written answer" + (q.maxWords.map { " · max \($0) words" } ?? "")
+        }
+    }
+
+    // MARK: Open
+
+    @ViewBuilder private var openAnswer: some View {
+        if result != nil || locked {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("YOUR ANSWER").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(text.isEmpty ? "(no answer)" : text)
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(text.isEmpty ? .secondary : .primary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
+                wordCount
+            }
+        } else {
+            VStack(alignment: .trailing, spacing: 6) {
+                TextEditor(text: Binding(get: { text }, set: { text = $0; onText?($0) }))
+                    .font(.system(size: 14.5))
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(minHeight: 150, idealHeight: 180)
+                    .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("Write your answer in English…")
+                                .font(.system(size: 14.5))
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.border))
+                wordCount
+            }
+        }
+    }
+
+    private var wordCount: some View {
+        let n = Words.count(text)
+        let over = q.maxWords.map { n > $0 } ?? false
+        return Text(q.maxWords.map { "\(n)/\($0) words" } ?? "\(n) words")
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(over ? Theme.err : .secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder private func openReview(_ r: QuestionResult) -> some View {
+        if let rev = r.review {
+            if !rev.feedback.isEmpty { MarkdownView(text: rev.feedback) }
+            if let e = rev.english {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("English", systemImage: "character.bubble").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    MarkdownView(text: e)
+                }
+            }
+            if let improved = rev.improved { quoteBlock("Improved version", improved) }
+        } else if r.isPending {
+            if grading {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Grading with AI…").foregroundStyle(.secondary) }
+            } else {
+                HStack(spacing: 8) {
+                    Text(gradeError.map { "AI grading failed: \($0)" } ?? "Not graded yet.")
+                        .font(.callout)
+                        .foregroundStyle(gradeError == nil ? Color.secondary : Theme.err)
+                        .textSelection(.enabled)
+                    if let onRegrade { Button("Grade with AI", action: onRegrade).controlSize(.small) }
+                }
+            }
+        }
+        if let sample = q.sampleAnswer { quoteBlock("Sample answer", sample) }
+        if let points = q.keyPoints, !points.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Key points").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(points, id: \.self) { p in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•").foregroundStyle(.secondary)
+                        MarkdownView.inline(p).font(.callout)
+                    }
+                }
+            }
+        }
+    }
+
+    private func quoteBlock(_ title: String, _ body: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(body)
+                .font(.system(size: 14))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         }
     }
 
@@ -107,15 +222,20 @@ struct QuestionView: View {
     }
 
     private func verdict(_ r: QuestionResult) -> some View {
-        let color = r.correct ? Theme.ok : Theme.err
-        return VStack(alignment: .leading, spacing: 8) {
+        let partial = !r.correct && !r.overridden && r.review?.verdict == .partial
+        let color = r.isPending ? Theme.warn : r.correct ? Theme.ok : partial ? Theme.warn : Theme.err
+        let icon = r.isPending ? "hourglass" : r.correct ? "checkmark" : partial ? "circle.lefthalf.filled" : r.answered ? "xmark" : "minus"
+        let label = r.isPending ? "pending AI grading" : r.correct ? "correct" : partial ? "partial" : r.answered ? "incorrect" : "unanswered"
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: r.correct ? "checkmark" : r.answered ? "xmark" : "minus")
-                Text(r.correct ? "correct" : r.answered ? "incorrect" : "unanswered")
+                Image(systemName: icon)
+                Text(label)
+                if let score = r.review?.score, !r.overridden { Text("· \(score)/100").foregroundStyle(.secondary) }
                 if r.overridden { Text("· graded manually").foregroundStyle(.secondary) }
             }
             .font(.callout.weight(.semibold))
             .foregroundStyle(color)
+            if q.isOpen { openReview(r) }
             if let e = q.explanation { MarkdownView(text: e) }
         }
         .padding(12)

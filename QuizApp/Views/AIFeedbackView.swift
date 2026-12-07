@@ -22,6 +22,8 @@ struct AIFeedbackView: View {
     @State private var sessionId: String?
     @State private var started = false
     @State private var token = UUID()
+    /// Auto-analysis waits until the AI has graded the `open` answers.
+    @State private var waitingForGrades = false
 
     private var ai: AIService { app.ai }
     private var busy: Bool { [.starting, .thinking, .writing].contains(phase) }
@@ -36,6 +38,9 @@ struct AIFeedbackView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+                if waitingForGrades {
+                    Text("Waiting for the written answers to be graded…").font(.callout).foregroundStyle(.secondary)
+                }
                 if !turns.isEmpty { thread }
                 if phase == .error { Text(error).font(.callout).foregroundStyle(Theme.err).textSelection(.enabled) }
                 if hasFeedback && ai.available { composer }
@@ -48,9 +53,15 @@ struct AIFeedbackView: View {
                 turns = initialChat
                 phase = .done
             } else if ai.available && auto {
-                analyze()
+                if app.isGrading(finished.id) { waitingForGrades = true } else { analyze() }
             }
             Task { await ai.loadModels() }
+        }
+        .onChange(of: app.isGrading(finished.id)) { _, grading in
+            if !grading && waitingForGrades {
+                waitingForGrades = false
+                analyze()
+            }
         }
         .onDisappear { task?.cancel() }
     }
@@ -139,7 +150,10 @@ struct AIFeedbackView: View {
         }
     }
 
-    private func analyze() { send(history: [], question: nil) }
+    private func analyze() {
+        waitingForGrades = false
+        send(history: [], question: nil)
+    }
 
     private func ask() {
         let q = draft.trimmingCharacters(in: .whitespacesAndNewlines)

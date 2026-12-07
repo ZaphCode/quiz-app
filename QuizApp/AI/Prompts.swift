@@ -6,10 +6,14 @@ enum Prompts {
     static func feedback(_ f: FinishedQuiz) -> String {
         let data = ExportResult.json(f, indent: 1)
         let hasCode = f.session.questions.contains { $0.q.isCodeFix }
+        let hasOpen = f.session.questions.contains { $0.q.isOpen }
         let wrong = f.session.questions.filter { !(f.results[$0.key]?.correct ?? false) }.count
 
         let codeData = hasCode
             ? "- En `code-fix`: `originalCode` (snippet con bug o TODO), `yourCode` (lo que escribí), `expectedCode` (una solución de referencia) y `failedChecks` (checks automáticos por regex que fallaron).\n"
+            : ""
+        let openData = hasOpen
+            ? "- En `open` (respuesta escrita en inglés, calificada por otro agente): `yourAnswer` (mi texto), `wordCount`/`maxWords`, `sampleAnswer` (respuesta modelo), `keyPoints`, y la calificación `aiVerdict` (`correct` | `partial` | `incorrect`), `aiFeedback` y `aiEnglishNotes`.\n"
             : ""
         let errores = wrong == 0
             ? "\nUna línea: no hubo errores."
@@ -24,6 +28,12 @@ enum Prompts {
             Una línea por cada `code-fix`: **#n** — **correcto** | **parcial** | **incorrecto** — por qué, en 1 frase. Juzga si mi código (`yourCode`) resuelve el problema: los checks automáticos son heurísticos, así que puede ser válido aunque difiera de `expectedCode` o falle un check.
 
             """ : ""
+        let redaccion = hasOpen ? """
+
+            ## Redacción en inglés
+            2–3 viñetas de una línea con los patrones de error que se repiten en mis respuestas `open` (gramática, vocabulario técnico, estructura) y cómo corregirlos, con un ejemplo corto de frase en inglés. No repitas las notas pregunta por pregunta.
+
+            """ : ""
 
         return """
         Eres un tutor técnico senior que revisa el resultado de un cuestionario de práctica para entrevistas de trabajo de desarrollo de software. Todo el contexto está en el JSON de abajo: no uses herramientas, no leas archivos ni busques en internet.
@@ -31,8 +41,8 @@ enum Prompts {
         # Datos (JSON)
         - `quiz`: título, categorías, modo (`exam` = sin feedback hasta el final; `practice` = feedback por pregunta), timer y duración total.
         - `score`: aciertos totales y por categoría/tag ("aciertos/total").
-        - `questions[]`: `n` (número), `category`, `tags`, `type` (`single` | `multiple` | `code-fix`), `prompt`, `code` (contexto opcional), `options` (id → texto), `yourAnswer` y `correctAnswer` (ids), `correct`, `timeSec`, `unanswered`.
-        \(codeData)
+        - `questions[]`: `n` (número), `category`, `tags`, `type` (`single` | `multiple` | `code-fix` | `open`), `prompt`, `code` (contexto opcional), `options` (id → texto), `yourAnswer` y `correctAnswer` (ids), `correct`, `timeSec`, `unanswered`.
+        \(codeData)\(openData)
         # Tarea
         Responde en **español**, en **Markdown**, de forma **breve**: todo el análisis debe caber en ~250 palabras. Usa exactamente estas secciones, en este orden:
 
@@ -40,7 +50,7 @@ enum Prompts {
         1–2 frases: puntaje y el patrón principal de mis errores.
 
         ## Errores\(errores)
-        \(codigo)
+        \(codigo)\(redaccion)
         ## Qué estudiar
         Máximo 3 viñetas de una línea, priorizadas, cada una con una acción concreta basada en mis errores.
 
@@ -85,7 +95,7 @@ enum Prompts {
 
 // MARK: - Generate
 
-enum GenQuestionType: String, Codable, CaseIterable { case single, multiple, codeFix = "code-fix" }
+enum GenQuestionType: String, Codable, CaseIterable { case single, multiple, codeFix = "code-fix", open }
 enum GenDifficulty: String, Codable, CaseIterable { case easy, medium, hard, mixed }
 enum GenStyle: String, Codable, CaseIterable {
     case interview, theory, tricky
@@ -143,6 +153,8 @@ struct GenerateOptions: Codable, Hashable {
 }
 
 extension Prompts {
+    static let openRule = "`open` questions practice written technical English, like real assessments (\"Describe what this code does and what it prints\", \"Identify the error and suggest a correction\", \"Explain the difference between X and Y\"). Usually give a short `code` snippet (≤ 20 lines). Set `maxWords` (40–100), a `sampleAnswer` in natural English within that limit, 2–4 `keyPoints`, and `timeLimitSec` (180–300). Don't write the word limit in the prompt."
+
     static func generate(request: String, options o: GenerateOptions, existingCategories: [String], schemaGuide: String) -> String {
         var lines: [String] = []
         func fromRequest(_ what: String, _ fallback: String) -> String {
@@ -160,9 +172,11 @@ extension Prompts {
         if let types = o.types, !types.isEmpty {
             if types.count == 1 {
                 lines.append("Every question must be of type `\(types[0].rawValue)`.")
+                if types[0] == .open { lines.append(openRule) }
             } else {
                 lines.append("Use only these types: \(types.map { "`\($0.rawValue)`" }.joined(separator: ", "))."
                     + (types.contains(.codeFix) ? " Make about 20% of them `code-fix`." : ""))
+                if types.contains(.open) { lines.append(openRule) }
             }
         } else {
             lines.append(fromRequest("Question types", "mix `single` and `multiple`, and when the topic involves writing code make about 20% `code-fix`"))

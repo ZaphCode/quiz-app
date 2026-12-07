@@ -23,11 +23,39 @@ final class Library {
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var pendingReload: DispatchWorkItem?
 
+    /// `quizzes/` at the root of this repo (resolved from the source path at build time), when it exists.
+    static let projectFolder: URL? = {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Store
+            .deletingLastPathComponent() // QuizApp (sources)
+            .deletingLastPathComponent() // repo root
+            .appendingPathComponent("quizzes", isDirectory: true)
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue ? url : nil
+    }()
+
+    /// Folders the app used before the quizzes moved into this repo: switched to `projectFolder`.
+    private static let legacyFolders = ["dev-technical-practice/quizzes"]
+
     init() {
         if let path = UserDefaults.standard.string(forKey: Self.folderKey), !path.isEmpty {
             folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
         }
+        let legacy = folder.map { f in Self.legacyFolders.contains { f.standardizedFileURL.path.hasSuffix($0) } } ?? false
+        if folder == nil || legacy, let project = Self.projectFolder {
+            folder = project
+            UserDefaults.standard.set(project.path, forKey: Self.folderKey)
+        }
         reload()
+    }
+
+    var isProjectFolder: Bool {
+        guard let folder, let project = Self.projectFolder else { return false }
+        return folder.standardizedFileURL == project.standardizedFileURL
+    }
+
+    func useProjectFolder() {
+        if let project = Self.projectFolder { setFolder(project) }
     }
 
     func setFolder(_ url: URL) {

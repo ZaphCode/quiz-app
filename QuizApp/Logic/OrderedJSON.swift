@@ -102,6 +102,9 @@ extension Question {
                 return .object(p)
             })))
         }
+        if let maxWords { o.append(("maxWords", .int(maxWords))) }
+        if let sampleAnswer { o.append(("sampleAnswer", .string(sampleAnswer))) }
+        if let keyPoints { o.append(("keyPoints", .strings(keyPoints))) }
         if let timeLimitSec { o.append(("timeLimitSec", .number(timeLimitSec))) }
         if let explanation { o.append(("explanation", .string(explanation))) }
         return .object(o)

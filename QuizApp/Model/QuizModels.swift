@@ -24,6 +24,8 @@ struct Check: Codable, Hashable {
 enum QuestionType: String, Codable, Hashable {
     case single, multiple
     case codeFix = "code-fix"
+    /// Written answer in English, graded by the AI agent.
+    case open
 }
 
 struct Question: Codable, Hashable, Identifiable {
@@ -40,8 +42,15 @@ struct Question: Codable, Hashable, Identifiable {
     var checks: [Check]?
     var timeLimitSec: Double?
     var explanation: String?
+    /// `open`: model answer (English), facts a correct answer must contain, and the word limit.
+    var sampleAnswer: String?
+    var keyPoints: [String]?
+    var maxWords: Int?
 
     var isCodeFix: Bool { type == .codeFix }
+    var isOpen: Bool { type == .open }
+    /// single / multiple: answered by picking options.
+    var isChoice: Bool { type == .single || type == .multiple }
     var optionList: [Option] { options ?? [] }
     var answerIds: [String] { answer ?? [] }
     /// The editable starter snippet of a code-fix question.
@@ -111,6 +120,8 @@ struct QuizSession: Codable, Hashable {
 struct AnswerState: Codable, Hashable {
     var selected: [String] = []
     var code: String?
+    /// `open`: the written answer.
+    var text: String?
     var timeMs: Double = 0
     var locked = false
     var flagged = false
@@ -123,6 +134,32 @@ struct QuestionResult: Codable, Hashable {
     var overridden: Bool
     var failedChecks: [String]
     var answered: Bool
+    /// `open`: answered but not graded by the AI yet (counts as incorrect meanwhile).
+    var pendingAI: Bool?
+    /// `open`: the AI grader's verdict and feedback.
+    var review: OpenReview?
+
+    var isPending: Bool { pendingAI ?? false }
+}
+
+/// AI grading of an `open` answer.
+struct OpenReview: Codable, Hashable {
+    enum Verdict: String, Codable { case correct, partial, incorrect }
+    var verdict: Verdict
+    /// 0–100.
+    var score: Int?
+    /// Content feedback (Spanish, Markdown).
+    var feedback: String
+    /// Notes on the English: grammar, word choice, clarity (Spanish, Markdown).
+    var english: String?
+    /// The user's answer rewritten in clear, natural English.
+    var improved: String?
+}
+
+enum Words {
+    static func count(_ s: String) -> Int {
+        s.split { $0.isWhitespace || $0.isNewline }.count
+    }
 }
 
 struct FinishedQuiz: Codable, Hashable {

@@ -56,6 +56,11 @@ enum Grading {
             return QuestionResult(key: b.key, correct: ok, autoCorrect: ok, overridden: false,
                                   failedChecks: failed, answered: code != q.starterCode)
         }
+        if q.isOpen {
+            let answered = !(a?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return QuestionResult(key: b.key, correct: false, autoCorrect: false, overridden: false,
+                                  failedChecks: [], answered: answered, pendingAI: answered)
+        }
         let selected = a?.selected ?? []
         let ok = Set(selected) == Set(q.answerIds) && selected.count == q.answerIds.count
         return QuestionResult(key: b.key, correct: ok, autoCorrect: ok, overridden: false,
@@ -80,5 +85,17 @@ enum Grading {
             for t in b.q.tags ?? [] { bump(&s.byTag, t, ok) }
         }
         return s
+    }
+
+    /// Applies the AI's verdict to an `open` result. Only `correct` counts as correct; a manual
+    /// override made before the review arrived is dropped.
+    static func apply(_ review: OpenReview, to r: QuestionResult) -> QuestionResult {
+        var next = r
+        next.review = review
+        next.pendingAI = nil
+        next.correct = review.verdict == .correct
+        next.autoCorrect = next.correct
+        next.overridden = false
+        return next
     }
 }

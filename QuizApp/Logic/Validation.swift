@@ -86,8 +86,15 @@ enum Validation {
                         at("checks[\(j)]: type must be contains | notContains | regex")
                     }
                 }
+            } else if type == "open" {
+                if !isStr(q["sampleAnswer"]) { at("sampleAnswer: required string (a model answer in English)") }
+                if let k = q["keyPoints"], !((k as? [Any])?.allSatisfy({ isStr($0) }) ?? false) { at("keyPoints: must be string[]") }
+                if let m = q["maxWords"], !(isNumber(m) && (m as! NSNumber).doubleValue >= 1
+                    && (m as! NSNumber).doubleValue == (m as! NSNumber).doubleValue.rounded()) {
+                    at("maxWords: positive integer")
+                }
             } else {
-                at("type: single | multiple | code-fix")
+                at("type: single | multiple | code-fix | open")
             }
         }
         return errs
@@ -99,6 +106,11 @@ enum Validation {
         var errors = validate(data)
         if !errors.isEmpty { return errors }
         guard let quiz = try? decode(data) else { return ["could not decode the pack"] }
+        for q in quiz.questions where q.isOpen {
+            if let max = q.maxWords, let sample = q.sampleAnswer, Words.count(sample) > max {
+                errors.append("questions (\(q.id)): sampleAnswer has \(Words.count(sample)) words, over maxWords (\(max)). Shorten it or raise maxWords.")
+            }
+        }
         for q in quiz.questions where q.isCodeFix {
             let checks = q.checks ?? []
             for c in checks where !Grading.runCheck(q.solution ?? "", c) {

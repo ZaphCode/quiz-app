@@ -1,0 +1,240 @@
+{
+  "$schema": "quiz.schema.json",
+  "title": "Go Practical Coding Test",
+  "description": "5 code-fix challenges: maps, method sets, mutexes, context and slice/defer gotchas.",
+  "source": "Go IDE mock test",
+  "questions": [
+    {
+      "id": "group-anagrams",
+      "type": "code-fix",
+      "category": "go",
+      "tags": [
+        "maps",
+        "slices",
+        "runes"
+      ],
+      "difficulty": "medium",
+      "prompt": "Implement `GroupAnagrams(words []string) map[string][]string`, grouping words by their canonical key (letters sorted ascending).\n\n1. Ignore empty words `\"\"`.\n2. The key is the word's characters sorted (`\"eat\"` → `\"aet\"`).\n3. Support Unicode correctly (`rune`, not bytes).\n4. Never return a `nil` map; return an initialized empty map.",
+      "code": {
+        "language": "go",
+        "content": "package main\n\nimport (\n\t\"fmt\"\n\t\"slices\"\n)\n\nfunc GroupAnagrams(words []string) map[string][]string {\n\t// TODO\n\treturn nil\n}\n\nfunc main() {\n\tinput := []string{\"eat\", \"tea\", \"tan\", \"ate\", \"nat\", \"bat\", \"\"}\n\tfmt.Println(GroupAnagrams(input))\n}"
+      },
+      "solution": "package main\n\nimport (\n\t\"fmt\"\n\t\"slices\"\n)\n\nfunc GroupAnagrams(words []string) map[string][]string {\n\tmp := make(map[string][]string)\n\n\tfor _, v := range words {\n\t\tif v == \"\" {\n\t\t\tcontinue\n\t\t}\n\n\t\trunesV := []rune(v)\n\t\tslices.Sort(runesV)\n\t\tsortedV := string(runesV)\n\n\t\tmp[sortedV] = append(mp[sortedV], v)\n\t}\n\n\treturn mp\n}\n\nfunc main() {\n\tinput := []string{\"eat\", \"tea\", \"tan\", \"ate\", \"nat\", \"bat\", \"\"}\n\tfmt.Println(GroupAnagrams(input))\n}",
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "make\\(\\s*map\\[string\\]\\[\\]string",
+          "message": "Inicializa el mapa con `make` (nunca retornes nil)"
+        },
+        {
+          "type": "regex",
+          "pattern": "\\[\\]rune\\(",
+          "message": "Convierte a `[]rune` para soportar Unicode"
+        },
+        {
+          "type": "regex",
+          "pattern": "(slices\\.Sort|sort\\.Slice)",
+          "message": "Ordena las runas"
+        },
+        {
+          "type": "regex",
+          "pattern": "(==\\s*\\\"\\\"|len\\(\\s*\\w+\\s*\\)\\s*==\\s*0)",
+          "message": "Ignora las palabras vacías"
+        },
+        {
+          "type": "notContains",
+          "value": "return nil",
+          "message": "No retornes un mapa nil"
+        }
+      ],
+      "timeLimitSec": 360,
+      "explanation": "Ordenar `[]rune(word)` con `slices.Sort` da la clave canónica; `m[k] = append(m[k], v)` funciona aunque `m[k]` sea nil. Convertir a runas (no bytes) evita romper caracteres multibyte."
+    },
+    {
+      "id": "wallet-method-sets",
+      "type": "code-fix",
+      "category": "go",
+      "tags": [
+        "interfaces",
+        "method-sets",
+        "errors",
+        "pointers"
+      ],
+      "difficulty": "medium",
+      "prompt": "This payment code **does not compile** and the balance never changes. Fix it:\n\n1. Define sentinel errors `ErrInvalidAmount` and `ErrInsufficientFunds`.\n2. `Charge`: `amount <= 0` → `ErrInvalidAmount`; `amount > Balance` → `ErrInsufficientFunds`; otherwise subtract.\n3. `Refund`: `amount <= 0` → `ErrInvalidAmount`; otherwise add.\n4. Make `Wallet` satisfy `PaymentGateway` so `myWallet.Balance` is actually updated.",
+      "code": {
+        "language": "go",
+        "content": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\ntype PaymentGateway interface {\n\tCharge(amount float64) error\n\tRefund(amount float64) error\n}\n\ntype Wallet struct {\n\tOwner   string\n\tBalance float64\n}\n\nfunc (w Wallet) Charge(amount float64) error {\n\tw.Balance -= amount\n\treturn nil\n}\n\nfunc ProcessOrder(gw *PaymentGateway, amount float64) error {\n\treturn gw.Charge(amount)\n}\n\nfunc main() {\n\tmyWallet := Wallet{Owner: \"Zaph\", Balance: 100.0}\n\n\terr := ProcessOrder(myWallet, 40.0)\n\tfmt.Println(\"Err 1:\", err, \"| Balance:\", myWallet.Balance) // want: <nil> | 60\n\n\terr = ProcessOrder(myWallet, 80.0)\n\tfmt.Println(\"Insufficient?:\", errors.Is(err, ErrInsufficientFunds)) // want: true\n}"
+      },
+      "solution": "package main\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar (\n\tErrInvalidAmount     = errors.New(\"invalid amount\")\n\tErrInsufficientFunds = errors.New(\"insufficient funds\")\n)\n\ntype PaymentGateway interface {\n\tCharge(amount float64) error\n\tRefund(amount float64) error\n}\n\ntype Wallet struct {\n\tOwner   string\n\tBalance float64\n}\n\nfunc (w *Wallet) Charge(amount float64) error {\n\tif amount <= 0 {\n\t\treturn ErrInvalidAmount\n\t}\n\tif amount > w.Balance {\n\t\treturn ErrInsufficientFunds\n\t}\n\tw.Balance -= amount\n\treturn nil\n}\n\nfunc (w *Wallet) Refund(amount float64) error {\n\tif amount <= 0 {\n\t\treturn ErrInvalidAmount\n\t}\n\tw.Balance += amount\n\treturn nil\n}\n\nfunc ProcessOrder(gw PaymentGateway, amount float64) error {\n\treturn gw.Charge(amount)\n}\n\nfunc main() {\n\tmyWallet := Wallet{Owner: \"Zaph\", Balance: 100.0}\n\n\terr := ProcessOrder(&myWallet, 40.0)\n\tfmt.Println(\"Err 1:\", err, \"| Balance:\", myWallet.Balance) // want: <nil> | 60\n\n\terr = ProcessOrder(&myWallet, 80.0)\n\tfmt.Println(\"Insufficient?:\", errors.Is(err, ErrInsufficientFunds)) // want: true\n}",
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "ErrInsufficientFunds\\s*=\\s*errors\\.New",
+          "message": "Define `ErrInsufficientFunds` con `errors.New`"
+        },
+        {
+          "type": "regex",
+          "pattern": "ErrInvalidAmount\\s*=\\s*errors\\.New",
+          "message": "Define `ErrInvalidAmount` con `errors.New`"
+        },
+        {
+          "type": "regex",
+          "pattern": "func\\s*\\(\\s*\\w+\\s+\\*Wallet\\s*\\)\\s*Charge",
+          "message": "`Charge` necesita receptor puntero para mutar el saldo"
+        },
+        {
+          "type": "regex",
+          "pattern": "func\\s*\\(\\s*\\w+\\s+\\*Wallet\\s*\\)\\s*Refund",
+          "message": "Falta `Refund` con receptor puntero"
+        },
+        {
+          "type": "regex",
+          "pattern": "ProcessOrder\\(\\s*gw\\s+PaymentGateway",
+          "message": "Las interfaces no se pasan como puntero (`gw PaymentGateway`)"
+        },
+        {
+          "type": "regex",
+          "pattern": "ProcessOrder\\(\\s*&myWallet",
+          "message": "Pasa `&myWallet`: solo `*Wallet` satisface la interfaz"
+        }
+      ],
+      "timeLimitSec": 300,
+      "explanation": "Con receptores puntero, solo `*Wallet` implementa la interfaz, por eso se pasa `&myWallet`; además así se modifica la wallet original y no una copia. Un parámetro de interfaz nunca debería ser `*Interface`. Los errores centinela se comparan con `errors.Is`."
+    },
+    {
+      "id": "safe-counter-store",
+      "type": "code-fix",
+      "category": "go",
+      "tags": [
+        "concurrency",
+        "mutex",
+        "maps"
+      ],
+      "difficulty": "medium",
+      "prompt": "`SafeCounterStore` crashes with `concurrent map read and map write`. Make it safe for concurrent use:\n\n1. Add the right sync primitive (`sync.Mutex` or `sync.RWMutex`).\n2. `Increment(key, delta) int` returns the new value.\n3. `Get(key) (int, bool)` uses comma-ok.\n4. `DeleteIfZeroOrLess(key) bool` deletes the key if it exists and its value is `<= 0`.",
+      "code": {
+        "language": "go",
+        "content": "package main\n\nimport (\n\t\"fmt\"\n\t\"sync\"\n)\n\ntype SafeCounterStore struct {\n\tdata map[string]int\n}\n\nfunc NewSafeCounterStore() *SafeCounterStore {\n\treturn &SafeCounterStore{data: make(map[string]int)}\n}\n\nfunc (s *SafeCounterStore) Increment(key string, delta int) int {\n\ts.data[key] += delta\n\treturn s.data[key]\n}\n\nfunc (s *SafeCounterStore) Get(key string) (int, bool) {\n\t// TODO\n\treturn 0, false\n}\n\nfunc (s *SafeCounterStore) DeleteIfZeroOrLess(key string) bool {\n\t// TODO\n\treturn false\n}\n\nfunc main() {\n\tstore := NewSafeCounterStore()\n\tvar wg sync.WaitGroup\n\tfor i := 0; i < 100; i++ {\n\t\twg.Add(1)\n\t\tgo func() {\n\t\t\tdefer wg.Done()\n\t\t\tstore.Increment(\"hits\", 1)\n\t\t}()\n\t}\n\twg.Wait()\n\tfmt.Println(store.Get(\"hits\")) // want: 100 true\n}"
+      },
+      "solution": "package main\n\nimport (\n\t\"fmt\"\n\t\"sync\"\n)\n\ntype SafeCounterStore struct {\n\tdata map[string]int\n\tmu   sync.RWMutex\n}\n\nfunc NewSafeCounterStore() *SafeCounterStore {\n\treturn &SafeCounterStore{data: make(map[string]int)}\n}\n\nfunc (s *SafeCounterStore) Increment(key string, delta int) int {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\ts.data[key] += delta\n\treturn s.data[key]\n}\n\nfunc (s *SafeCounterStore) Get(key string) (int, bool) {\n\ts.mu.RLock()\n\tdefer s.mu.RUnlock()\n\tv, ok := s.data[key]\n\treturn v, ok\n}\n\nfunc (s *SafeCounterStore) DeleteIfZeroOrLess(key string) bool {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\tif v, ok := s.data[key]; ok && v <= 0 {\n\t\tdelete(s.data, key)\n\t\treturn true\n\t}\n\treturn false\n}\n\nfunc main() {\n\tstore := NewSafeCounterStore()\n\tvar wg sync.WaitGroup\n\tfor i := 0; i < 100; i++ {\n\t\twg.Add(1)\n\t\tgo func() {\n\t\t\tdefer wg.Done()\n\t\t\tstore.Increment(\"hits\", 1)\n\t\t}()\n\t}\n\twg.Wait()\n\tfmt.Println(store.Get(\"hits\")) // want: 100 true\n}",
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "sync\\.(RW)?Mutex",
+          "message": "Agrega un `sync.Mutex` o `sync.RWMutex` al struct"
+        },
+        {
+          "type": "regex",
+          "pattern": "\\.Lock\\(\\)[\\s\\S]*\\.Unlock\\(\\)",
+          "message": "Protege las escrituras con `Lock`/`Unlock`"
+        },
+        {
+          "type": "regex",
+          "pattern": ",\\s*ok\\s*:?=\\s*s\\.data\\[",
+          "message": "Usa comma-ok para leer del mapa"
+        },
+        {
+          "type": "regex",
+          "pattern": "delete\\(\\s*s\\.data",
+          "message": "Elimina la clave con `delete`"
+        },
+        {
+          "type": "notContains",
+          "value": "// TODO",
+          "message": "Quedan TODOs sin implementar"
+        }
+      ],
+      "timeLimitSec": 300,
+      "explanation": "Los mapas de Go no son seguros para concurrencia. `RWMutex` permite muchas lecturas simultáneas (`RLock`) y escrituras exclusivas (`Lock`). `defer Unlock()` garantiza liberar el lock en cualquier return."
+    },
+    {
+      "id": "fetch-first-result",
+      "type": "code-fix",
+      "category": "go",
+      "tags": [
+        "concurrency",
+        "context",
+        "channels",
+        "goroutine-leaks"
+      ],
+      "difficulty": "hard",
+      "prompt": "Implement `FetchFirstResult`: query every URL in parallel and return the **first successful** response.\n\n1. Empty `urls` → `\"\", errors.New(\"no urls provided\")`.\n2. One goroutine per URL calling `fetcher(ctx, url)`.\n3. On the first success, return it and cancel a derived context to abort the rest.\n4. **No goroutine leaks**: late senders must never block forever.\n5. If all fail, return the last error.\n6. If the parent `ctx` is done first, return `\"\", ctx.Err()`.",
+      "code": {
+        "language": "go",
+        "content": "package main\n\nimport (\n\t\"context\"\n\t\"errors\"\n)\n\nfunc FetchFirstResult(\n\tctx context.Context,\n\turls []string,\n\tfetcher func(context.Context, string) (string, error),\n) (string, error) {\n\t// TODO\n\treturn \"\", errors.New(\"not implemented\")\n}"
+      },
+      "solution": "package main\n\nimport (\n\t\"context\"\n\t\"errors\"\n)\n\nfunc FetchFirstResult(\n\tctx context.Context,\n\turls []string,\n\tfetcher func(context.Context, string) (string, error),\n) (string, error) {\n\tif len(urls) == 0 {\n\t\treturn \"\", errors.New(\"no urls provided\")\n\t}\n\n\tresCh := make(chan string, len(urls))\n\terrCh := make(chan error, len(urls))\n\n\tctx2, cancel := context.WithCancel(ctx)\n\tdefer cancel()\n\n\tfor _, url := range urls {\n\t\tgo func(u string) {\n\t\t\tresult, err := fetcher(ctx2, u)\n\t\t\tif err != nil {\n\t\t\t\terrCh <- err\n\t\t\t\treturn\n\t\t\t}\n\t\t\tresCh <- result\n\t\t}(url)\n\t}\n\n\tvar lastErr error\n\tfor errCount := 0; ; {\n\t\tselect {\n\t\tcase res := <-resCh:\n\t\t\treturn res, nil\n\t\tcase err := <-errCh:\n\t\t\terrCount++\n\t\t\tlastErr = err\n\t\t\tif errCount == len(urls) {\n\t\t\t\treturn \"\", lastErr\n\t\t\t}\n\t\tcase <-ctx.Done():\n\t\t\treturn \"\", ctx.Err()\n\t\t}\n\t}\n}",
+      "checks": [
+        {
+          "type": "regex",
+          "pattern": "no urls provided",
+          "message": "Maneja el caso de `urls` vacío"
+        },
+        {
+          "type": "regex",
+          "pattern": "context\\.WithCancel\\(",
+          "message": "Deriva un contexto cancelable con `context.WithCancel`"
+        },
+        {
+          "type": "regex",
+          "pattern": "defer\\s+cancel\\(\\)",
+          "message": "Llama `defer cancel()` para liberar recursos"
+        },
+        {
+          "type": "regex",
+          "pattern": "make\\(\\s*chan\\s+[\\w.]+\\s*,\\s*len\\(\\s*urls\\s*\\)\\s*\\)",
+          "message": "Usa canales con buffer `len(urls)` para evitar goroutine leaks"
+        },
+        {
+          "type": "regex",
+          "pattern": "<-\\s*ctx\\.Done\\(\\)",
+          "message": "Escucha `ctx.Done()` del contexto padre"
+        },
+        {
+          "type": "regex",
+          "pattern": "go\\s+func",
+          "message": "Lanza una goroutine por URL"
+        }
+      ],
+      "timeLimitSec": 420,
+      "explanation": "El buffer de tamaño `len(urls)` garantiza que las goroutines que terminan después de la ganadora puedan enviar y salir sin bloquearse (evita leaks). `defer cancel()` aborta las peticiones pendientes al retornar."
+    },
+    {
+      "id": "filter-transform-bugs",
+      "type": "code-fix",
+      "category": "go",
+      "tags": [
+        "slices",
+        "defer",
+        "closures"
+      ],
+      "difficulty": "easy",
+      "prompt": "`FilterAndTransform` keeps even numbers multiplied by `factor` and logs the result length on exit. It has **2 subtle bugs**:\n\n- It mutates the caller's `nums` backing array when there is spare capacity.\n- The deferred log always prints `0`.\n\nFix both without changing the signature.",
+      "code": {
+        "language": "go",
+        "content": "package main\n\nimport \"fmt\"\n\nfunc FilterAndTransform(nums []int, factor int) []int {\n\tresult := nums[:0]\n\tdefer fmt.Printf(\"[LOG] processed %d elements\\n\", len(result))\n\n\tfor _, n := range nums {\n\t\tif n%2 == 0 {\n\t\t\tresult = append(result, n*factor)\n\t\t}\n\t}\n\treturn result\n}\n\nfunc main() {\n\toriginal := make([]int, 0, 10)\n\toriginal = append(original, 1, 2, 3, 4, 5)\n\ttransformed := FilterAndTransform(original, 10)\n\tfmt.Println(original)    // want: [1 2 3 4 5]\n\tfmt.Println(transformed) // want: [20 40]\n}"
+      },
+      "solution": "package main\n\nimport \"fmt\"\n\nfunc FilterAndTransform(nums []int, factor int) []int {\n\tresult := make([]int, 0, len(nums))\n\tdefer func() {\n\t\tfmt.Printf(\"[LOG] processed %d elements\\n\", len(result))\n\t}()\n\n\tfor _, n := range nums {\n\t\tif n%2 == 0 {\n\t\t\tresult = append(result, n*factor)\n\t\t}\n\t}\n\treturn result\n}\n\nfunc main() {\n\toriginal := make([]int, 0, 10)\n\toriginal = append(original, 1, 2, 3, 4, 5)\n\ttransformed := FilterAndTransform(original, 10)\n\tfmt.Println(original)    // want: [1 2 3 4 5]\n\tfmt.Println(transformed) // want: [20 40]\n}",
+      "checks": [
+        {
+          "type": "notContains",
+          "value": "nums[:0]",
+          "message": "`nums[:0]` comparte el backing array con el caller"
+        },
+        {
+          "type": "regex",
+          "pattern": "(make\\(\\s*\\[\\]int\\s*,\\s*0|var\\s+result\\s+\\[\\]int|result\\s*:?=\\s*\\[\\]int\\{\\})",
+          "message": "Crea un slice nuevo e independiente"
+        },
+        {
+          "type": "regex",
+          "pattern": "defer\\s+func\\s*\\(\\s*\\)\\s*\\{",
+          "message": "Envuelve el log en una closure para evaluar `len(result)` al salir"
+        }
+      ],
+      "timeLimitSec": 240,
+      "explanation": "`s[:0]` comparte memoria: si hay capacidad, `append` sobrescribe el array original. Y los argumentos de `defer` se evalúan **al declararse**, así que `len(result)` quedaba fijado en 0; una closure difiere la evaluación."
+    }
+  ]
+}

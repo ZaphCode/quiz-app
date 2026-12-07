@@ -22,6 +22,10 @@ final class AppModel {
     let ai = AIService()
     /// Set by the runner so the titlebar "home" can ask before quitting a quiz.
     var confirmQuit = false
+    /// Finished quizzes (ids) whose `open` answers the AI is grading right now.
+    private(set) var grading: Set<String> = []
+    /// Last grading error per finished quiz id.
+    private(set) var gradeErrors: [String: String] = [:]
 
     var isRunning: Bool { if case .run = screen { true } else { false } }
 
@@ -38,13 +42,46 @@ final class AppModel {
         history.record(f)
         history.saveRecent(f, chat: [])
         screen = .results(f, chat: nil)
+        gradeOpen(f)
+    }
+
+    func isGrading(_ id: String) -> Bool { grading.contains(id) }
+
+    /// The latest version of a finished quiz (on screen, or saved in recent results).
+    private func current(_ id: String) -> FinishedQuiz? {
+        if case .results(let f, _) = screen, f.id == id { return f }
+        return history.recent(id: id)?.finished
+    }
+
+    /// Sends every `open` answer still pending to the AI, then saves the verdicts (history included).
+    func gradeOpen(_ f: FinishedQuiz) {
+        let pending = f.session.questions.filter { f.results[$0.key]?.isPending ?? false }
+        guard !pending.isEmpty, ai.available, !grading.contains(f.id) else { return }
+        grading.insert(f.id)
+        gradeErrors[f.id] = nil
+        let items = pending.map { OpenItem(b: $0, answer: f.answers[$0.key]?.text ?? "") }
+        Task {
+            defer { grading.remove(f.id) }
+            do {
+                let reviews = try await ai.gradeOpen(items)
+                guard let before = current(f.id) else { return }
+                var next = before
+                for (key, review) in reviews {
+                    guard let r = next.results[key], r.isPending else { continue }
+                    next.results[key] = Grading.apply(review, to: r)
+                }
+                update(next, previous: before)
+            } catch {
+                gradeErrors[f.id] = error.localizedDescription
+            }
+        }
     }
 
     /// A manual override on the results screen.
     func update(_ next: FinishedQuiz, previous: FinishedQuiz) {
         history.record(next, previous: previous)
         history.saveRecent(next)
-        if case .results(_, let chat) = screen { screen = .results(next, chat: chat) }
+        if case .results(let shown, let chat) = screen, shown.id == next.id { screen = .results(next, chat: chat) }
     }
 
     func openResult(id: String) {

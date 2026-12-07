@@ -55,6 +55,22 @@ enum ExportResult {
                 if let r, !r.answered { o.append(("unanswered", .bool(true))) }
                 if let r, !r.failedChecks.isEmpty { o.append(("failedChecks", .strings(r.failedChecks))) }
                 if r?.overridden == true { o.append(("gradedManually", .bool(true))) }
+            } else if q.isOpen {
+                let text = a?.text ?? ""
+                o.append(("yourAnswer", .string(text)))
+                o.append(("wordCount", .int(Words.count(text))))
+                if let m = q.maxWords { o.append(("maxWords", .int(m))) }
+                o.append(("sampleAnswer", .string(q.sampleAnswer ?? "")))
+                if let k = q.keyPoints, !k.isEmpty { o.append(("keyPoints", .strings(k))) }
+                if let r, !r.answered { o.append(("unanswered", .bool(true))) }
+                if r?.isPending == true { o.append(("pendingAIGrade", .bool(true))) }
+                if let rev = r?.review {
+                    o.append(("aiVerdict", .string(rev.verdict.rawValue)))
+                    if let sc = rev.score { o.append(("aiScore", .int(sc))) }
+                    if !rev.feedback.isEmpty { o.append(("aiFeedback", .string(rev.feedback))) }
+                    if let e = rev.english { o.append(("aiEnglishNotes", .string(e))) }
+                }
+                if r?.overridden == true { o.append(("gradedManually", .bool(true))) }
             } else {
                 o.append(("options", .object(q.optionList.map { ($0.id, .string($0.text)) })))
                 o.append(("yourAnswer", .strings(a?.selected ?? [])))

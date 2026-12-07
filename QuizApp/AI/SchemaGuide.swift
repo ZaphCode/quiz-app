@@ -1,6 +1,6 @@
 import Foundation
 
-/// Bundled copy of quizzes/SCHEMA.md. The generator prefers the SCHEMA.md in the configured
+/// Bundled copy of quizzes/SCHEMA.md (repo root); keep them in sync. The generator prefers the SCHEMA.md in the configured
 /// quizzes folder when there is one, so edits there apply without rebuilding the app.
 enum SchemaGuide {
     static func text(folder: URL?) -> String {
@@ -15,7 +15,7 @@ enum SchemaGuide {
 
 Guide for any agent generating questions for **QuizApp** (the native macOS app).
 
-**Where:** save the file in `quizzes/<kebab-name>.json` (the folder configured in QuizApp → Settings). The app reloads it automatically.
+**Where:** save the file in `quizzes/<kebab-name>.json` at the root of the QuizApp repo (the default quizzes folder; it can be changed in QuizApp → Settings). The app reloads it automatically.
 **Formal schema:** [`quiz.schema.json`](./quiz.schema.json). The app also validates every file on load and shows the errors on its home screen.
 
 ## Rules
@@ -116,8 +116,35 @@ Same as `single`, but `answer` contains every correct id. State it in the prompt
 }
 ```
 
+### `open`: written answer, graded by AI
+
+Practice for written technical assessments: the user explains code or a concept **in English**, in their own words, within a word limit. There is no fixed correct text: when the quiz ends (or on **Check** in practice mode) an AI agent grades every answer against `sampleAnswer` and `keyPoints`, decides correct / partial / incorrect, and gives feedback on the content and on the English.
+
+- `prompt`: the full question, including what to explain ("Describe the purpose of the code and what it prints."). Do not write the word limit in the prompt: use `maxWords`.
+- `code`: optional read-only snippet (the usual case: "what does this code do / what is the output / find the error").
+- `sampleAnswer` (**required**): a model answer in natural English, within `maxWords`. The user sees it after grading.
+- `keyPoints` (recommended): 2–4 short facts a correct answer must contain (`"Prints 30"`, `"Slices are zero-indexed"`). Wording does not matter, only the idea.
+- `maxWords` (recommended): word limit shown while writing (40–100 is typical). Going over is pointed out but does not fail the answer.
+- `explanation` (Spanish) is optional here: the AI feedback covers it.
+- Consider `timeLimitSec` (e.g. 180–300) for the per-question timer.
+
+```json
+{
+  "id": "slice-index-output",
+  "type": "open",
+  "category": "go",
+  "tags": ["slices", "output"],
+  "difficulty": "easy",
+  "prompt": "What will be the output of the following Go code when executed? Describe the purpose of the code and what is printed to the console.",
+  "code": { "language": "go", "content": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar numbers = []int{10, 20, 30, 40, 50}\n\tfmt.Println(numbers[2])\n}" },
+  "maxWords": 60,
+  "sampleAnswer": "The program declares a slice of five integers and prints the element at index 2. Since Go slices are zero-indexed, index 2 is the third element, so the program prints 30 followed by a newline.",
+  "keyPoints": ["Declares a slice of ints", "Accesses index 2 (zero-based, the third element)", "Prints 30"]
+}
+```
+
 ## Prompt template for asking an agent
 
-> Generate a quiz pack of N questions about <topic> following `quizzes/SCHEMA.md`. Mix `single`, `multiple` and, if it applies, `code-fix`. Save it in `quizzes/<name>.json`. Check that every `code-fix` solution passes its checks and the starter snippet fails at least one (QuizApp shows any schema errors on its home screen).
+> Generate a quiz pack of N questions about <topic> following `quizzes/SCHEMA.md`. Mix `single`, `multiple` and, if it applies, `code-fix` or `open`. Save it in `quizzes/<name>.json`. Check that every `code-fix` solution passes its checks and the starter snippet fails at least one (QuizApp shows any schema errors on its home screen).
 """#
 }

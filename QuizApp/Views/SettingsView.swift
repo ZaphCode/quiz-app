@@ -26,12 +26,16 @@ private struct GeneralSettings: View {
                             .multilineTextAlignment(.trailing)
                         HStack {
                             Button("Show in Finder") { lib.revealInFinder() }.disabled(lib.folder == nil)
+                            if Library.projectFolder != nil && !lib.isProjectFolder {
+                                Button("Use project folder") { lib.useProjectFolder() }
+                                    .help("quizzes/ in the QuizApp repo")
+                            }
                             Button("Choose…") { lib.chooseFolder() }
                         }
                     }
                 }
             } footer: {
-                Text("Every `*.json` in this folder is loaded (except `*.schema.json`) and reloads when files change. Generated quizzes are saved here too. If the folder has a `SCHEMA.md`, the AI generator uses it.")
+                Text("Defaults to `quizzes/` in the QuizApp repo. Every `*.json` in this folder is loaded (except `*.schema.json`) and reloads when files change. Generated quizzes are saved here too. If the folder has a `SCHEMA.md`, the AI generator uses it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
