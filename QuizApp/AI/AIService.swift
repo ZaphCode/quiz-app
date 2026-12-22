@@ -34,7 +34,11 @@ enum AIConfig {
     static var model: String { string(modelKey) ?? defaultModel }
     static var generateModel: String { string(generateModelKey) ?? model }
     static var thinkingLevel: String { string(thinkingKey) ?? defaultThinking }
-    static var arguments: [String] { string(argsKey)?.split(separator: " ").map(String.init) ?? [] }
+    static var arguments: [String] {
+        if let a = string(argsKey) { return a.split(separator: " ").map(String.init) }
+        // Zed launches its Antigravity binary in ACP mode; a custom command gets no defaults.
+        return string(commandKey) == nil && command?.lastPathComponent == "antigravity" ? ["acp", "--process-per-session"] : []
+    }
 
     /// The configured executable, or Zed's Antigravity install (newest version).
     static var command: URL? {
@@ -48,7 +52,10 @@ enum AIConfig {
             .appendingPathComponent("Library/Application Support/Zed/external_agents/registry/antigravity-acp")
         guard let names = try? fm.contentsOfDirectory(atPath: root.path) else { return nil }
         let candidates = names.filter { $0.hasPrefix("v_") && !$0.hasSuffix(".lease") }
-            .map { root.appendingPathComponent($0).appendingPathComponent("agy_acp_server.par") }
+            .flatMap { name in
+                // Antigravity 1.5.32 renamed the executable; older installs ship the .par.
+                ["antigravity", "agy_acp_server.par"].map { root.appendingPathComponent(name).appendingPathComponent($0) }
+            }
             .filter { fm.isExecutableFile(atPath: $0.path) }
         func mtime(_ u: URL) -> Date {
             (try? fm.attributesOfItem(atPath: u.deletingLastPathComponent().path)[.modificationDate] as? Date) ?? .distantPast
@@ -206,6 +213,8 @@ final class AIService {
             }
             let m = model ?? AIConfig.model
             try await setOption("model", m)
+            // Antigravity 1.5.32 renamed `thinking_level`; setOption skips the absent one.
+            try await setOption("thought_level", AIConfig.thinkingLevel)
             try await setOption("thinking_level", AIConfig.thinkingLevel)
             sessions[sid] = Entry(conn: conn, lastUsed: .now, busy: false, model: m)
         }

@@ -24,7 +24,11 @@ struct Usage {
     func group(for model: String?) -> UsageGroup? {
         guard let model else { return groups.first }
         let m = Self.norm(model)
-        return groups.first { g in g.models.contains { m.hasPrefix(Self.norm($0)) || Self.norm($0).hasPrefix(m) } } ?? groups.first
+        // Newer agents list no models, only group names ("Claude and GPT models").
+        let family = Self.norm(String(model.prefix { $0 != "-" }))
+        return groups.first { g in g.models.contains { m.hasPrefix(Self.norm($0)) || Self.norm($0).hasPrefix(m) } }
+            ?? groups.first { Self.norm($0.name).contains(family) }
+            ?? groups.first
     }
 }
 
@@ -36,7 +40,7 @@ enum UsageParser {
     private static let groupRe = try! NSRegularExpression(pattern: #"^-\s+\*\*(.+?)\*\*\s*$"#)
     private static let modelsRe = try! NSRegularExpression(pattern: #"Models within this group:\s*(.+?)\)?\*?\s*$"#)
     private static let limitRe = try! NSRegularExpression(
-        pattern: #"\*\*(.+?) Limit Remaining:\*\*\s*(\d+(?:\.\d+)?)%\s*remaining(?:\s*\(resets (.+?)\))?"#)
+        pattern: #"^\s*-\s+(?:\*\*)?(.+?) Limit Remaining:(?:\*\*)?\s*(\d+(?:\.\d+)?)%(?:\s*remaining)?(?:\s*\(resets (.+?)\))?"#)
 
     private static func groups(_ re: NSRegularExpression, _ s: String) -> [String?]? {
         let ns = s as NSString
