@@ -12,11 +12,12 @@ struct AIFeedbackView: View {
     enum Phase { case idle, starting, thinking, writing, done, error, stopped }
 
     @AppStorage("ai.auto") private var auto = true
-    @AppStorage("ai.model.feedback") private var pickedModel = ""
+    @AppStorage(AIConfig.modelKey) private var pickedModel = ""
     @State private var phase: Phase = .idle
     @State private var turns: [ChatTurn] = []
     @State private var draft = ""
     @State private var error = ""
+    @State private var stats: RunStats?
     @State private var copied: Int?
     @State private var task: Task<Void, Never>?
     @State private var sessionId: String?
@@ -27,14 +28,15 @@ struct AIFeedbackView: View {
 
     private var ai: AIService { app.ai }
     private var busy: Bool { [.starting, .thinking, .writing].contains(phase) }
-    private var model: String { ModelPicker.effective(pickedModel, models: ai.models, fallback: AIConfig.model) }
+    private var model: String { _ = pickedModel; return ai.effective(AIConfig.model) }
+    private var available: Bool { ai.available(model) }
 
     var body: some View {
         Panel(padding: 18) {
             VStack(alignment: .leading, spacing: 12) {
                 head
-                if !ai.available {
-                    Text("No ACP agent found. Install Google Antigravity from Zed's ACP registry, or set the agent command in Settings. Meanwhile, use **Copy** and paste the result into your agent.")
+                if !available {
+                    Text("\(ai.unavailableReason(model)) Meanwhile, use Copy and paste the result into your agent.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -43,7 +45,7 @@ struct AIFeedbackView: View {
                 }
                 if !turns.isEmpty { thread }
                 if phase == .error { Text(error).font(.callout).foregroundStyle(Theme.err).textSelection(.enabled) }
-                if hasFeedback && ai.available { composer }
+                if hasFeedback && available { composer }
             }
         }
         .onAppear {
@@ -52,7 +54,7 @@ struct AIFeedbackView: View {
             if let initialChat, !initialChat.isEmpty {
                 turns = initialChat
                 phase = .done
-            } else if ai.available && auto {
+            } else if available && auto {
                 if app.isGrading(finished.id) { waitingForGrades = true } else { analyze() }
             }
             Task { await ai.loadModels() }
@@ -71,11 +73,12 @@ struct AIFeedbackView: View {
     private var head: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(busy ? Color.accentColor : phase == .error ? Theme.err : ai.available ? Theme.ok : .secondary)
+                .fill(busy ? Color.accentColor : phase == .error ? Theme.err : available ? Theme.ok : .secondary)
                 .frame(width: 7, height: 7)
             Text("AI feedback").font(.headline)
             ModelPicker(model: model, models: ai.models) { pickedModel = $0 }.disabled(busy)
-            Text(phaseLabel).font(.caption).foregroundStyle(.secondary)
+            Text(phase == .done ? stats?.label ?? "" : phaseLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .help("Speed of the last reply")
             Spacer()
             Toggle("Auto", isOn: $auto)
                 .toggleStyle(.checkbox)
@@ -85,7 +88,7 @@ struct AIFeedbackView: View {
             } else {
                 Button(turns.isEmpty ? "Analyze" : "Regenerate") { analyze() }
                     .controlSize(.small)
-                    .disabled(!ai.available)
+                    .disabled(!available)
                     .help("Start over with a fresh analysis")
             }
         }
@@ -174,6 +177,7 @@ struct AIFeedbackView: View {
         task?.cancel()
         turns = (question.map { history + [ChatTurn(role: .user, text: $0)] } ?? []) + [ChatTurn(role: .assistant, text: "")]
         error = ""
+        stats = nil
         phase = question == nil ? .starting : .thinking
         let model = self.model
         let finished = self.finished
@@ -189,6 +193,7 @@ struct AIFeedbackView: View {
                     turns[turns.count - 1].text += c
                 case .thought:
                     if phase != .writing { phase = .thinking }
+                case .stats(let s): stats = s
                 }
             }
             do {
@@ -196,16 +201,17 @@ struct AIFeedbackView: View {
                     do {
                         // A restored chat has no live session: rebuild the context right away.
                         guard let sid = sessionId else { throw SessionExpiredError() }
-                        try await ai.prompt(question, sessionId: sid, model: model, onUpdate: onUpdate)
+                        try await ai.prompt(ai.followUpPrompt(finished, model: model, question: question), sessionId: sid, model: model, onUpdate: onUpdate)
                     } catch is SessionExpiredError {
                         // Session gone (agent restarted / idle): rebuild the context in a new one.
-                        try await ai.prompt(Prompts.recovery(finished, history: history, question: question), model: model,
+                        let prompt = await ai.feedbackPrompt(finished, model: model, history: history, question: question)
+                        try await ai.prompt(prompt, model: model,
                                             onSession: { sessionId = $0 }, onUpdate: onUpdate)
                     }
                 } else {
                     sessionId = nil
                     phase = .starting
-                    try await ai.prompt(Prompts.feedback(finished), model: model,
+                    try await ai.prompt(await ai.feedbackPrompt(finished, model: model), model: model,
                                         onSession: { sessionId = $0; phase = .thinking }, onUpdate: onUpdate)
                 }
                 guard self.token == token else { return }
@@ -234,17 +240,11 @@ struct AIFeedbackView: View {
     }
 }
 
-/// Compact model selector. Shows the effective model; lists what the agent offers.
+/// Compact model selector. Shows the effective model; lists Apple's model and what the agent offers.
 struct ModelPicker: View {
     var model: String
     var models: [ModelInfo]
     var onChange: (String) -> Void
-
-    /// The user's pick if the agent still offers it, else the configured default.
-    static func effective(_ picked: String, models: [ModelInfo], fallback: String) -> String {
-        if !picked.isEmpty && (models.isEmpty || models.contains { $0.id == picked }) { return picked }
-        return fallback
-    }
 
     var body: some View {
         Menu {
@@ -269,11 +269,15 @@ struct ModelPicker: View {
 struct UsageButton: View {
     @Environment(AppModel.self) private var app
     @State private var open = false
+    @AppStorage(AIConfig.modelKey) private var feedbackModel = ""
+    @AppStorage(AIConfig.generateModelKey) private var generateModel = ""
+    /// Apple's model has no quota.
+    private var usesAgent: Bool { _ = (feedbackModel, generateModel); return AIConfig.usesAgent }
 
     var body: some View {
         let ai = app.ai
-        if ai.available {
-            let main = ai.usage?.group(for: AIConfig.model)
+        if ai.agentAvailable && usesAgent {
+            let main = ai.usage?.group(for: AIConfig.agentModel)
             let pct = main?.lowestRemaining
             Button {
                 open.toggle()
@@ -307,7 +311,7 @@ private struct UsagePopover: View {
                     .buttonStyle(.link)
                     .disabled(ai.usageLoading)
             }
-            Text("\(ai.agentName ?? "") · \(AIConfig.model)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            Text("\(ai.agentName ?? "") · \(AIConfig.agentModel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
             if let e = ai.usageError { Text(e).font(.caption).foregroundStyle(Theme.err) }
             if let usage = ai.usage {
                 ForEach(usage.groups, id: \.name) { g in

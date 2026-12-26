@@ -56,7 +56,7 @@ final class AppModel {
     /// Sends every `open` answer still pending to the AI, then saves the verdicts (history included).
     func gradeOpen(_ f: FinishedQuiz) {
         let pending = f.session.questions.filter { f.results[$0.key]?.isPending ?? false }
-        guard !pending.isEmpty, ai.available, !grading.contains(f.id) else { return }
+        guard !pending.isEmpty, ai.available(AIConfig.model), !grading.contains(f.id) else { return }
         grading.insert(f.id)
         gradeErrors[f.id] = nil
         let items = pending.map { OpenItem(b: $0, answer: f.answers[$0.key]?.text ?? "") }

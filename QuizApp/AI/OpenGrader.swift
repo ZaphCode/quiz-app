@@ -73,13 +73,15 @@ extension AIService {
     /// Grades `open` answers in one prompt. Returns reviews keyed by `BankQuestion.key`.
     func gradeOpen(_ items: [OpenItem], model: String? = nil) async throws -> [String: OpenReview] {
         guard !items.isEmpty else { return [:] }
+        let model = effective(model ?? AIConfig.model)
+        if AppleAI.handles(model) { return try await appleGradeOpen(items) }
         var sessionId: String?
         defer { if let sessionId { close(sessionId) } }
         var next = Prompts.gradeOpen(items)
         var attempt = 0
         while true {
             var out = ""
-            try await prompt(next, sessionId: sessionId, model: model ?? AIConfig.model, onSession: { sessionId = $0 }) { u in
+            try await prompt(next, sessionId: sessionId, model: model, onSession: { sessionId = $0 }) { u in
                 if case .text(let t) = u { out += t }
             }
             try Task.checkCancellation()

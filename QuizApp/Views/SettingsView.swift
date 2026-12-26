@@ -64,33 +64,51 @@ private struct AISettings: View {
         let ai = app.ai
         Form {
             Section {
+                modelField("Feedback and grading", $model, placeholder: name(AIConfig.fallbackModel))
+                modelField("Create quizzes", $generateModel, placeholder: "same as feedback")
+                if ai.modelsLoading {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading the agent's models…").foregroundStyle(.secondary) }
+                }
+            } header: {
+                Text("Models")
+            } footer: {
+                Text("The model menus in the quiz creator and in the feedback change these same settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent("Status") {
+                    Text(AppleAI.status).foregroundStyle(AppleAI.available ? Theme.ok : Theme.err)
+                }
+            } header: {
+                Text("Apple on-device model")
+            } footer: {
+                Text("Apple Intelligence's local model (Foundation Models). Private, offline and without quota, but much smaller than the agent's models: it writes quizzes one question at a time, so check its answers.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
                 TextField("Agent command", text: $command, prompt: Text(AIConfig.zedAntigravity()?.lastPathComponent ?? "path to an ACP agent"))
                 TextField("Arguments", text: $args, prompt: Text("none"))
+                Picker("Thinking level", selection: $thinking) {
+                    Text("Default (\(AIConfig.defaultThinking))").tag("")
+                    ForEach(["low", "medium", "high", "xhigh"], id: \.self) { Text($0).tag($0) }
+                }
                 LabeledContent("Status") {
                     if let c = ai.command {
-                        Text(ai.available ? "found · \(c.lastPathComponent)" : "not executable: \(c.path)")
-                            .foregroundStyle(ai.available ? Theme.ok : Theme.err)
+                        Text(ai.agentAvailable ? "found · \(c.lastPathComponent)" : "not executable: \(c.path)")
+                            .foregroundStyle(ai.agentAvailable ? Theme.ok : Theme.err)
                     } else {
                         Text("no agent found").foregroundStyle(Theme.err)
                     }
                 }
+                Button("Restart agent") { ai.restart() }.disabled(!ai.agentAvailable)
             } header: {
                 Text("ACP agent")
             } footer: {
                 Text("Leave the command empty to use Google Antigravity from Zed's ACP registry (auto-detected, same as Zed). Any ACP agent works (Gemini CLI, Claude, …). It runs with no file or terminal access and every tool request is rejected.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-            Section("Models") {
-                modelField("Feedback model", $model, placeholder: AIConfig.defaultModel)
-                modelField("Generate model", $generateModel, placeholder: "same as feedback")
-                Picker("Thinking level", selection: $thinking) {
-                    Text("Default (\(AIConfig.defaultThinking))").tag("")
-                    ForEach(["low", "medium", "high", "xhigh"], id: \.self) { Text($0).tag($0) }
-                }
-            }
-            Section {
-                Button("Restart agent") { ai.restart() }
             }
         }
         .formStyle(.grouped)
@@ -100,19 +118,15 @@ private struct AISettings: View {
         .task { await ai.loadModels() }
     }
 
+    private func name(_ id: String) -> String { app.ai.models.first { $0.id == id }?.name ?? id }
+
     private func modelField(_ title: String, _ value: Binding<String>, placeholder: String) -> some View {
         let models = app.ai.models
-        return Group {
-            if models.isEmpty {
-                TextField(title, text: value, prompt: Text(placeholder))
-            } else {
-                Picker(title, selection: value) {
-                    Text("Default (\(placeholder))").tag("")
-                    ForEach(models) { Text($0.name).tag($0.id) }
-                    if !value.wrappedValue.isEmpty && !models.contains(where: { $0.id == value.wrappedValue }) {
-                        Text(value.wrappedValue).tag(value.wrappedValue)
-                    }
-                }
+        return Picker(title, selection: value) {
+            Text("Default (\(placeholder))").tag("")
+            ForEach(models) { Text($0.name).tag($0.id) }
+            if !value.wrappedValue.isEmpty && !models.contains(where: { $0.id == value.wrappedValue }) {
+                Text(value.wrappedValue).tag(value.wrappedValue)
             }
         }
     }

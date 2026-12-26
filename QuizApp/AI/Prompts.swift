@@ -140,6 +140,11 @@ struct GenerateOptions: Codable, Hashable {
     var types: [GenQuestionType]?
     var style: GenStyle?
 
+    /// The number of questions a free-text request asks for ("5 preguntas de Go").
+    static func count(in request: String) -> Int? {
+        request.firstMatch(of: /(?i)\b(\d{1,2})\s*(?:questions|preguntas|q)\b/).flatMap { Int($0.1) }
+    }
+
     /// e.g. "10 q · go · hard".
     var summary: String {
         [

@@ -36,13 +36,15 @@ struct CreateView: View {
     @State private var confirmBack = false
     @State private var naming = false
     @State private var presetName = ""
-    @AppStorage("ai.model.generate") private var pickedModel = ""
+    @AppStorage(AIConfig.generateModelKey) private var pickedModel = ""
+    @AppStorage(AIConfig.modelKey) private var feedbackModel = ""
     @FocusState private var focused: Bool
 
     private var ai: AIService { app.ai }
     private var last: Turn? { turns.last }
     private var busy: Bool { last?.status == .working }
-    private var model: String { ModelPicker.effective(pickedModel, models: ai.models, fallback: AIConfig.generateModel) }
+    private var model: String { _ = (pickedModel, feedbackModel); return ai.effective(AIConfig.generateModel) }
+    private var available: Bool { ai.available(model) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -76,8 +78,8 @@ struct CreateView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     }
-                    if !ai.available {
-                        Text("No ACP agent found. Install Google Antigravity from Zed's ACP registry, or set the agent command in Settings (⌘,).")
+                    if !available {
+                        Text(ai.unavailableReason(model))
                             .foregroundStyle(.secondary)
                     }
                     if turns.isEmpty && !presets.isEmpty { presetList }
@@ -159,7 +161,7 @@ struct CreateView: View {
                     }
                     return .handled
                 }
-                .disabled(!ai.available)
+                .disabled(!available)
             HStack(spacing: 6) {
                 OptionMenu(label: "Questions", value: options.count.map(String.init), clear: { options.count = nil }) {
                     ForEach([5, 10, 15, 20, 30], id: \.self) { n in Button("\(n)") { options.count = n } }
@@ -205,7 +207,7 @@ struct CreateView: View {
                     Image(systemName: "arrow.up")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!ai.available || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!available || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .help("Generate (↵)")
             }
         }
@@ -270,17 +272,15 @@ struct CreateView: View {
 
     private func submit(_ text: String) {
         let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !request.isEmpty, !busy, ai.available else { return }
+        guard !request.isEmpty, !busy, available else { return }
         let turn = Turn(request: request, options: options)
         turns.append(turn)
         draft = ""
-        let prompt = Prompts.generate(request: request, options: options, existingCategories: app.library.categories,
-                                      schemaGuide: SchemaGuide.text(folder: app.library.folder))
         let model = self.model
         task = Task {
             do {
                 let pack = try await ai.generatePack(
-                    prompt: prompt, model: model, library: app.library,
+                    request: request, options: turn.options, model: model, library: app.library,
                     onPhase: { phase, attempt in
                         guard let i = index(turn.id) else { return }
                         turns[i].phase = phase
@@ -351,13 +351,12 @@ private struct TurnCard: View {
     var onCancel: () -> Void
 
     private static func countQuestions(_ s: String) -> Int {
-        s.matches(of: /"type"\s*:\s*"(single|multiple|code-fix)"/).count
+        s.matches(of: /"type"\s*:\s*"(single|multiple|code-fix|open)"/).count
     }
 
     private var expected: Int {
         if let c = turn.options.count { return c }
-        if let m = turn.request.firstMatch(of: /(?i)\b(\d{1,2})\s*(?:questions|preguntas|q)\b/) { return Int(m.1) ?? 0 }
-        return 0
+        return GenerateOptions.count(in: turn.request) ?? 0
     }
 
     var body: some View {
@@ -386,8 +385,12 @@ private struct TurnCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(pack.title, systemImage: "checkmark").font(.headline).foregroundStyle(Theme.ok)
                     Text("created \(pack.file) · \(pack.count) questions · \(elapsed)s"
-                        + (pack.repairs > 0 ? " · \(pack.repairs) repair round\(pack.repairs > 1 ? "s" : "")" : ""))
+                        + (pack.repairs > 0 ? " · \(pack.repairs) repair round\(pack.repairs > 1 ? "s" : "")" : "")
+                        + (pack.skipped > 0 ? " · \(pack.skipped) skipped" : ""))
                         .font(.caption).foregroundStyle(.secondary)
+                    if let s = pack.stats, s.outputTokens != nil {
+                        Text(s.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Button {
                             onOpen(pack.file)

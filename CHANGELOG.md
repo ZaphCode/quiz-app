@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0 (build 4) — 2026-12-25
+
+- Nuevo modelo local de Apple (Foundation Models): crea quizzes, da feedback y califica respuestas escritas sin conexión y sin cuota.
+- Settings → AI: elige un modelo para feedback y calificación y otro para crear quizzes, entre el de Apple y los del agente ACP.
+- Los menús de modelo de cada pantalla ahora cambian esos mismos ajustes.
+- Velocidad de cada respuesta visible junto al feedback (tiempo, primer token, tokens/s) y al crear un quiz con el modelo local.
+- La app funciona sin agente ACP si la Mac tiene Apple Intelligence.
+
 ## v1.1.1 (build 3) — 2026-12-21
 
 - Vuelve a detectar Antigravity 1.5.32 de Zed (nuevo ejecutable y argumentos ACP).

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import FoundationModels
 
 struct ModelInfo: Hashable, Identifiable {
     var id: String
@@ -9,6 +10,8 @@ struct ModelInfo: Hashable, Identifiable {
 enum AgentUpdate {
     case text(String)
     case thought
+    /// Sent once, when the reply ends.
+    case stats(RunStats)
 }
 
 struct SessionExpiredError: LocalizedError {
@@ -31,7 +34,25 @@ enum AIConfig {
         return v.isEmpty ? nil : v
     }
 
-    static var model: String { string(modelKey) ?? defaultModel }
+    static var agentAvailable: Bool {
+        command.map { FileManager.default.isExecutableFile(atPath: $0.path) } ?? false
+    }
+    /// Without a configured model: the agent's default, or Apple's model when there is no agent.
+    static var fallbackModel: String { !agentAvailable && AppleAI.available ? AppleAI.modelId : defaultModel }
+    /// Feedback, follow-ups and grading.
+    static var model: String { string(modelKey) ?? fallbackModel }
+    /// The model for things only the ACP agent does, whatever the user picked for feedback.
+    static var agentModel: String { [model, generateModel].first { !AppleAI.handles($0) } ?? defaultModel }
+    static var usesAgent: Bool { !AppleAI.handles(model) || !AppleAI.handles(generateModel) }
+
+    /// The model menus used to keep their own choice, which silently overrode Settings.
+    static func migratePicks() {
+        let d = UserDefaults.standard
+        for (old, new) in [("ai.model.feedback", modelKey), ("ai.model.generate", generateModelKey)] {
+            if let v = string(old) { d.set(v, forKey: new) }
+            d.removeObject(forKey: old)
+        }
+    }
     static var generateModel: String { string(generateModelKey) ?? model }
     static var thinkingLevel: String { string(thinkingKey) ?? defaultThinking }
     static var arguments: [String] {
@@ -64,11 +85,15 @@ enum AIConfig {
     }
 }
 
+/// Runs prompts on the chosen model: Apple's on-device one (see AppleAI) or an ACP agent's.
 /// One long-lived ACP agent process; sessions are kept alive for follow-up prompts and
 /// closed after 30 minutes idle. Port of quiz-app's server/aiBridge.ts.
 @Observable
 final class AIService {
-    private(set) var models: [ModelInfo] = []
+    private(set) var agentModels: [ModelInfo] = []
+    private(set) var modelsLoading = false
+    /// Everything the user can pick: Apple's model plus what the agent offers.
+    var models: [ModelInfo] { (AppleAI.available ? [AppleAI.info] : []) + agentModels }
     private(set) var usage: Usage?
     private(set) var usageError: String?
     private(set) var usageLoading = false
@@ -78,6 +103,7 @@ final class AIService {
     @ObservationIgnored private var connection: ACPConnection?
     @ObservationIgnored private var ready: Task<ACPConnection, Error>?
     @ObservationIgnored private var sessions: [String: Entry] = [:]
+    @ObservationIgnored private var appleSessions: [String: (session: LanguageModelSession, lastUsed: Date)] = [:]
     @ObservationIgnored private var listeners: [String: (AgentUpdate) -> Void] = [:]
     @ObservationIgnored private var modelsTask: Task<[ModelInfo], Error>?
     @ObservationIgnored private var sweeper: Timer?
@@ -93,6 +119,7 @@ final class AIService {
     private let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("quiz-app-ai", isDirectory: true)
 
     init() {
+        AIConfig.migratePicks()
         sweeper = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sweep() }
         }
@@ -102,9 +129,22 @@ final class AIService {
     }
 
     var command: URL? { _ = configVersion; return AIConfig.command }
-    var available: Bool {
-        guard let c = command else { return false }
-        return FileManager.default.isExecutableFile(atPath: c.path)
+    var agentAvailable: Bool { _ = configVersion; return AIConfig.agentAvailable }
+    /// Any model can run. Use `available(_:)` when the model is known.
+    var available: Bool { AppleAI.available || agentAvailable }
+    func available(_ model: String) -> Bool { AppleAI.handles(model) ? AppleAI.available : agentAvailable }
+
+    /// What to tell the user when `model` can't run.
+    func unavailableReason(_ model: String) -> String {
+        AppleAI.handles(model)
+            ? "Apple's on-device model can't run: \(AppleAI.status). Pick another model in Settings (⌘,)."
+            : "No ACP agent found. Install Google Antigravity from Zed's ACP registry, set the agent command, or pick Apple's on-device model in Settings (⌘,)."
+    }
+
+    /// The configured model, unless the agent no longer offers it.
+    func effective(_ model: String) -> String {
+        if AppleAI.handles(model) || agentModels.isEmpty || agentModels.contains(where: { $0.id == model }) { return model }
+        return agentModels.contains { $0.id == AIConfig.defaultModel } ? AIConfig.defaultModel : agentModels[0].id
     }
     var agentName: String? { command?.lastPathComponent }
     var busy: Bool { sessions.values.contains { $0.busy } }
@@ -118,7 +158,7 @@ final class AIService {
     func restart() {
         connection?.terminate()
         reset("restart")
-        models = []
+        agentModels = []
         modelsTask = nil
         usage = nil
     }
@@ -188,6 +228,12 @@ final class AIService {
         onSession: ((String) -> Void)? = nil,
         onUpdate: @escaping (AgentUpdate) -> Void
     ) async throws -> String {
+        let target = model ?? AIConfig.model
+        if AppleAI.handles(target) {
+            return try await applePrompt(text, sessionId: existing, onSession: onSession, onUpdate: onUpdate)
+        }
+        let started = Date.now
+        var firstToken: Double?
         let conn = try await conn()
         let sessionId: String
 
@@ -211,7 +257,7 @@ final class AIService {
                       opt["currentValue"] as? String != value else { return }
                 _ = try await conn.request("session/set_config_option", ["sessionId": sid, "configId": id, "value": value])
             }
-            let m = model ?? AIConfig.model
+            let m = target
             try await setOption("model", m)
             // Antigravity 1.5.32 renamed `thinking_level`; setOption skips the absent one.
             try await setOption("thought_level", AIConfig.thinkingLevel)
@@ -221,7 +267,10 @@ final class AIService {
         onSession?(sessionId)
 
         sessions[sessionId]?.busy = true
-        listeners[sessionId] = onUpdate
+        listeners[sessionId] = { u in
+            if case .text = u, firstToken == nil { firstToken = Date.now.timeIntervalSince(started) }
+            onUpdate(u)
+        }
         defer {
             listeners[sessionId] = nil
             sessions[sessionId]?.busy = false
@@ -233,10 +282,56 @@ final class AIService {
             Task { @MainActor in conn.notify("session/cancel", ["sessionId": sessionId]) }
         }
         try Task.checkCancellation()
+        onUpdate(.stats(RunStats(seconds: Date.now.timeIntervalSince(started), firstTokenSec: firstToken)))
         return result["stopReason"] as? String ?? "end_turn"
     }
 
+    private func applePrompt(
+        _ text: String, sessionId existing: String?, onSession: ((String) -> Void)?, onUpdate: (AgentUpdate) -> Void
+    ) async throws -> String {
+        let started = Date.now
+        let sid = existing ?? "apple-\(UUID().uuidString)"
+        let session: LanguageModelSession
+        if existing != nil {
+            // Also the case when the conversation started on an agent model.
+            guard let s = appleSessions[sid] else { throw SessionExpiredError() }
+            if s.session.isResponding { throw ACPError(message: "This conversation is still answering.") }
+            session = s.session
+        } else {
+            session = try AppleAI.session(AppleAI.tutor)
+        }
+        appleSessions[sid] = (session, .now)
+        onSession?(sid)
+        onUpdate(.thought)
+
+        var stats = RunStats()
+        var sent = ""
+        let before = session.usage.output.totalTokenCount
+        do {
+            for try await snapshot in session.streamResponse(to: text, options: GenerationOptions(maximumResponseTokens: 1200)) {
+                // Snapshots are cumulative.
+                let full = snapshot.content
+                guard full.count > sent.count, full.hasPrefix(sent) else { continue }
+                if stats.firstTokenSec == nil { stats.firstTokenSec = Date.now.timeIntervalSince(started) }
+                onUpdate(.text(String(full.dropFirst(sent.count))))
+                sent = full
+            }
+        } catch where AppleAI.isContextOverflow(error) {
+            appleSessions[sid] = nil
+            // Long conversation: the caller rebuilds a shorter one.
+            if existing != nil && sent.isEmpty { throw SessionExpiredError() }
+            throw ACPError(message: "The conversation no longer fits in the on-device model's context (\(AppleAI.model.contextSize) tokens). Regenerate the analysis or pick another model.")
+        }
+        try Task.checkCancellation()
+        appleSessions[sid]?.lastUsed = .now
+        stats.seconds = Date.now.timeIntervalSince(started)
+        stats.outputTokens = session.usage.output.totalTokenCount - before
+        onUpdate(.stats(stats))
+        return "end_turn"
+    }
+
     func close(_ sessionId: String) {
+        if appleSessions.removeValue(forKey: sessionId) != nil { return }
         guard let s = sessions.removeValue(forKey: sessionId), let conn = s.conn else { return }
         Task { _ = try? await conn.request("session/close", ["sessionId": sessionId]) }
     }
@@ -246,13 +341,18 @@ final class AIService {
         for (id, s) in sessions where !s.busy && now.timeIntervalSince(s.lastUsed) > Self.sessionTTL {
             close(id)
         }
+        for (id, s) in appleSessions where !s.session.isResponding && now.timeIntervalSince(s.lastUsed) > Self.sessionTTL {
+            appleSessions[id] = nil
+        }
     }
 
     // MARK: - Models
 
     /// Models the agent offers (its `model` config option), read from a throwaway session.
     func loadModels() async {
-        guard available, models.isEmpty else { return }
+        guard agentAvailable, agentModels.isEmpty else { return }
+        modelsLoading = true
+        defer { modelsLoading = false }
         if modelsTask == nil {
             modelsTask = Task {
                 let conn = try await self.conn()
@@ -268,7 +368,7 @@ final class AIService {
             }
         }
         do {
-            models = try await modelsTask!.value
+            agentModels = try await modelsTask!.value
         } catch {
             modelsTask = nil
         }
@@ -278,7 +378,7 @@ final class AIService {
 
     /// Runs the agent's local `/usage` slash command (no model call) and parses it.
     func loadUsage(force: Bool = false) async {
-        guard available, !usageLoading else { return }
+        guard agentAvailable, !usageLoading else { return }
         if !force, let usage, Date.now.timeIntervalSince(usage.fetchedAt) < 60 { return }
         usageLoading = true
         usageError = nil
@@ -286,7 +386,7 @@ final class AIService {
         var raw = ""
         var sid: String?
         let work = Task {
-            try await self.prompt("/usage", onSession: { sid = $0 }) { u in
+            try await self.prompt("/usage", model: AIConfig.agentModel, onSession: { sid = $0 }) { u in
                 if case .text(let t) = u { raw += t }
             }
         }

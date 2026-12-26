@@ -104,13 +104,13 @@ struct ResultsView: View {
                             Text("\(pending) written answer\(pending == 1 ? " is" : "s are") not graded yet (counted as incorrect).")
                             if let e = app.gradeErrors[finished.id] {
                                 Text(e).font(.caption).foregroundStyle(Theme.err).textSelection(.enabled)
-                            } else if !app.ai.available {
-                                Text("No AI agent configured: grade them by hand below, or set one in Settings.")
+                            } else if !app.ai.available(AIConfig.model) {
+                                Text("The AI model is not available: grade them by hand below, or pick another one in Settings.")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
-                        if app.ai.available { Button("Grade with AI") { app.gradeOpen(finished) } }
+                        if app.ai.available(AIConfig.model) { Button("Grade with AI") { app.gradeOpen(finished) } }
                     }
                     Spacer(minLength: 0)
                 }
@@ -153,7 +153,7 @@ struct ResultsView: View {
                         QuestionView(b: b, index: i, total: session.questions.count, order: session.optionOrder[b.key],
                                      answer: finished.answers[b.key], result: finished.results[b.key],
                                      grading: app.isGrading(finished.id), gradeError: app.gradeErrors[finished.id],
-                                     onRegrade: app.ai.available ? { app.gradeOpen(finished) } : nil)
+                                     onRegrade: app.ai.available(AIConfig.model) ? { app.gradeOpen(finished) } : nil)
                         if b.q.isCodeFix || b.q.isOpen, let r = finished.results[b.key],
                            !(r.isPending && app.isGrading(finished.id)) {
                             HStack {

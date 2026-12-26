@@ -208,7 +208,7 @@ struct RunnerView: View {
         }
         .onAppear {
             model.onFinish = { app.finish($0) }
-            if app.ai.available {
+            if app.ai.available(AIConfig.model) {
                 let ai = app.ai
                 model.gradeOpen = { item in try await ai.gradeOpen([item])[item.b.key] }
             }
