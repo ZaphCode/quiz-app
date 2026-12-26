@@ -28,14 +28,14 @@ private struct GeneralSettings: View {
                             Button("Show in Finder") { lib.revealInFinder() }.disabled(lib.folder == nil)
                             if Library.projectFolder != nil && !lib.isProjectFolder {
                                 Button("Use project folder") { lib.useProjectFolder() }
-                                    .help("quizzes/ in the QuizApp repo")
+                                    .help("quizzes/ in the quizzes-pwa repo, shared with the web app")
                             }
                             Button("Choose…") { lib.chooseFolder() }
                         }
                     }
                 }
             } footer: {
-                Text("Defaults to `quizzes/` in the QuizApp repo. Every `*.json` in this folder is loaded (except `*.schema.json`) and reloads when files change. Generated quizzes are saved here too. If the folder has a `SCHEMA.md`, the AI generator uses it.")
+                Text("Defaults to `quizzes/` in the quizzes-pwa repo, shared with the web app: publish your changes from the home screen. Every `*.json` in this folder is loaded (except `*.schema.json`) and reloads when files change. Generated quizzes are saved here too. If the folder has a `SCHEMA.md`, the AI generator uses it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

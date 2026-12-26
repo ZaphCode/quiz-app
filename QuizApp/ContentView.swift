@@ -63,6 +63,7 @@ struct ContentView: View {
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 UsageButton()
+                if app.screen == .home { PublishButton() }
                 Button {
                     app.library.reload()
                 } label: {
@@ -70,6 +71,11 @@ struct ContentView: View {
                 }
                 .help("Reload quizzes (⌘R)")
             }
+        }
+        // Files edited elsewhere do not always trigger a reload, so it also looks when the app comes to the front.
+        .task(id: app.library.reloads) { await app.publisher.refresh(app.library.folder) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await app.publisher.refresh(app.library.folder) }
         }
         // Esc = back on setup / results (create and the runner handle it themselves).
         .onKeyDown { e in
@@ -87,8 +93,13 @@ struct ContentView: View {
 
 /// The QuizApp repo (fallback when the source path is not on this machine).
 private enum Repo {
-    static let root = Library.projectFolder?.deletingLastPathComponent()
-        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Development/swift/QuizApp")
+    static let root: URL = {
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // QuizApp (sources)
+            .deletingLastPathComponent() // repo root
+        return FileManager.default.fileExists(atPath: source.path)
+            ? source : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Development/swift/QuizApp")
+    }()
 }
 
 private func openInZed(_ folder: URL) {
@@ -187,7 +198,7 @@ struct FolderOnboarding: View {
                 .foregroundStyle(.secondary)
             HStack {
                 if Library.projectFolder != nil {
-                    Button("Use the repo's quizzes/") { app.library.useProjectFolder() }
+                    Button("Use the PWA's quizzes/") { app.library.useProjectFolder() }
                         .buttonStyle(.borderedProminent)
                 }
                 Button("Choose folder…") { app.library.chooseFolder() }

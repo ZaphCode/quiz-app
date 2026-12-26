@@ -19,23 +19,22 @@ final class Library {
     private(set) var categories: [String] = []
     private(set) var tags: [String] = []
     private(set) var loadError: String?
+    /// Grows with each reload, for whoever follows the files on disk.
+    private(set) var reloads = 0
 
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var pendingReload: DispatchWorkItem?
 
-    /// `quizzes/` at the root of this repo (resolved from the source path at build time), when it exists.
+    /// `quizzes/` in the PWA's repo, when it is on this Mac. Both apps use it: it is the only copy of the quizzes.
     static let projectFolder: URL? = {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // Store
-            .deletingLastPathComponent() // QuizApp (sources)
-            .deletingLastPathComponent() // repo root
-            .appendingPathComponent("quizzes", isDirectory: true)
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Development/react/quizzes-pwa/quizzes", isDirectory: true)
         var isDir: ObjCBool = false
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue ? url : nil
     }()
 
-    /// Folders the app used before the quizzes moved into this repo: switched to `projectFolder`.
-    private static let legacyFolders = ["dev-technical-practice/quizzes"]
+    /// Folders the app used before the quizzes moved to the PWA's repo: switched to `projectFolder`.
+    private static let legacyFolders = ["dev-technical-practice/quizzes", "swift/QuizApp/quizzes"]
 
     init() {
         if let path = UserDefaults.standard.string(forKey: Self.folderKey), !path.isEmpty {
@@ -88,7 +87,7 @@ final class Library {
     func quiz(file: String) -> LoadedQuiz? { quizzes.first { $0.file == file } }
 
     func reload() {
-        defer { watch() }
+        defer { watch(); reloads += 1 }
         guard let folder else {
             quizzes = []; invalid = []; rebuild(); loadError = nil
             return

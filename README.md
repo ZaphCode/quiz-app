@@ -16,7 +16,7 @@
 
 ## ✨ Features
 
-- 📚 **Biblioteca en el repo** — los quizzes viven como JSON en [`quizzes/`](quizzes/) (carpeta por defecto; puedes elegir otra en Settings). Formato en [`quizzes/SCHEMA.md`](quizzes/SCHEMA.md).
+- 📚 **Biblioteca compartida con la PWA** — los quizzes viven como JSON en `quizzes/` del repo [quizzes-pwa](https://github.com/ZaphCode/quizzes-pwa) (puedes elegir otra carpeta en Settings), con su formato en `SCHEMA.md`. El botón de la nube sube tus cambios a GitHub y la PWA se actualiza.
 - 🧠 **Tipos de pregunta** — opción única, opción múltiple, **code-fix** (corrige código, validado con checks `contains` / `regex`) y **open** (respuesta escrita en inglés, calificada por IA con feedback de contenido y de inglés).
 - ⏱️ **Modos de examen** — sin timer, timer global o por pregunta; modo *exam* o *practice* con feedback inmediato.
 - 🎯 **Repaso inteligente** — filtra por preguntas nuevas, vistas o falladas.
@@ -31,12 +31,11 @@ git clone https://github.com/ZaphCode/quiz-app.git
 open quiz-app/QuizApp.xcodeproj
 ```
 
-Compila y corre con `⌘R` en Xcode. La app carga automáticamente `quizzes/` de este repo.
+Compila y corre con `⌘R` en Xcode. La app carga automáticamente `~/Development/react/quizzes-pwa/quizzes`; si no existe, te pide elegir una carpeta.
 
 ## 🗂️ Estructura
 
 ```
-quizzes/     # Packs JSON, SCHEMA.md y quiz.schema.json
 QuizApp/
 ├── AI/      # Conexión ACP, prompts, generación de packs y uso
 ├── Logic/   # Calificación, validación, sesiones, diff, exportación

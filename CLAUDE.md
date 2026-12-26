@@ -1,6 +1,6 @@
 # QuizApp
 
-Native macOS SwiftUI app (no sandbox). Quizzes live in `quizzes/` at the repo root (default quizzes folder); their format is `quizzes/SCHEMA.md`, mirrored in `QuizApp/AI/SchemaGuide.swift` (keep both in sync).
+Native macOS SwiftUI app (no sandbox). Quizzes live in the PWA's repo, `~/Development/react/quizzes-pwa/quizzes/` (default quizzes folder, the only copy): never add them here. The home screen's cloud button commits and pushes them to its `main`, which deploys the PWA (`Store/QuizPublisher.swift`). Their format is `SCHEMA.md` in that folder, mirrored in `QuizApp/AI/SchemaGuide.swift` (keep both in sync).
 
 ## Versioning (always do this)
 

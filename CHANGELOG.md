@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.0 (build 5) — 2026-12-25
+
+- Los quizzes ahora viven solo en el repo de la PWA (`quizzes-pwa/quizzes`): las dos apps leen la misma carpeta. El cambio es automático.
+- Nuevo botón en la pantalla principal para publicar los quizzes creados, editados o borrados: hace commit y push, y la PWA se actualiza.
+
 ## v1.2.0 (build 4) — 2026-12-25
 
 - Nuevo modelo local de Apple (Foundation Models): crea quizzes, da feedback y califica respuestas escritas sin conexión y sin cuota.

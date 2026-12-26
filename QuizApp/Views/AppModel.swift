@@ -18,6 +18,7 @@ enum Screen: Equatable {
 final class AppModel {
     var screen: Screen = .home
     let library = Library()
+    let publisher = QuizPublisher()
     let history = HistoryStore()
     let ai = AIService()
     /// Set by the runner so the titlebar "home" can ask before quitting a quiz.

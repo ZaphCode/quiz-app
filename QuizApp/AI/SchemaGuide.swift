@@ -1,6 +1,6 @@
 import Foundation
 
-/// Bundled copy of quizzes/SCHEMA.md (repo root); keep them in sync. The generator prefers the SCHEMA.md in the configured
+/// Bundled copy of quizzes/SCHEMA.md (quizzes-pwa repo); keep them in sync. The generator prefers the SCHEMA.md in the configured
 /// quizzes folder when there is one, so edits there apply without rebuilding the app.
 enum SchemaGuide {
     static func text(folder: URL?) -> String {
@@ -15,7 +15,7 @@ enum SchemaGuide {
 
 Guide for any agent generating questions for **QuizApp** (the native macOS app).
 
-**Where:** save the file in `quizzes/<kebab-name>.json` at the root of the QuizApp repo (the default quizzes folder; it can be changed in QuizApp → Settings). The app reloads it automatically.
+**Where:** save the file in `quizzes/<kebab-name>.json` at the root of the quizzes-pwa repo, the only copy of the quizzes, shared by QuizApp and the web app. QuizApp reloads it automatically; the web app gets it once it is published (the cloud button on QuizApp's home screen, or a push to `main`).
 **Formal schema:** [`quiz.schema.json`](./quiz.schema.json). The app also validates every file on load and shows the errors on its home screen.
 
 ## Rules
